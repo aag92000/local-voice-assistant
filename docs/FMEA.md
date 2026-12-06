@@ -1,0 +1,35 @@
+# Failure Modes and Effects Analysis (FMEA)
+
+Scope: the live voice pipeline (microphone → VAD → Whisper → Ollama → Piper → speaker).
+Goal: **the assistant never hangs silently and never crashes because one component misbehaves.**
+Every failure mode has a detection mechanism, a defined degraded behaviour, and test evidence.
+
+Severity (S), Occurrence (O) and Detection (D) are rated 1–10, and RPN = S × O × D.
+The ratings are initial engineering judgements. Update the O column from real data in `logs/latency.csv` (the `events` column).
+
+| # | Component | Failure mode | Effect on user | Detection | Mitigation / degraded behaviour | S | O | D | RPN | Evidence |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | Ollama | Not running / model not pulled at start-up | Assistant unusable | `OllamaChat.check()` at start-up | Exit with a clear instruction (`ollama pull …`) | 6 | 4 | 1 | 24 | Manual start-up test |
+| 2 | Ollama | Slow first token (model loading, CPU contention) | Silence after the question | Soft timeout on token queue (`first_token_soft_timeout_s`) | Speak filler phrase, keep waiting | 4 | 5 | 2 | 40 | `test_slow_first_token_speaks_filler_then_answer` |
+| 3 | Ollama | No first token at all | Indefinite silence | Hard timeout (`first_token_hard_timeout_s`) | Cancel request, spoken apology, turn not added to history | 6 | 2 | 2 | 24 | `test_no_first_token_times_out_with_apology` |
+| 4 | Ollama | Stream stalls mid-answer | Answer stops mid-sentence | Inter-token timeout | Speak what was received, then "lost my train of thought" | 5 | 2 | 2 | 20 | `test_stream_stall_mid_answer_is_handled` |
+| 5 | Ollama | Connection error / server crash | Silence or crash | Exception captured in stream worker → `Failed` item | Spoken apology, pipeline continues | 6 | 2 | 1 | 12 | `test_llm_error_gives_spoken_apology` |
+| 6 | Whisper | Returns empty or noise transcript | Assistant answers nothing / nonsense | Transcript length check | "Sorry, I didn't catch that" | 4 | 5 | 3 | 60 | `test_stt_empty_prompts_user_to_repeat` |
+| 7 | Whisper | Transcription hangs | Indefinite silence | Future timeout (`stt.timeout_s`) | Prompt to repeat; fresh worker for next turn | 6 | 1 | 2 | 12 | `test_stt_timeout_is_bounded` |
+| 8 | Whisper | Exception during transcription | Crash | Exception handler | Prompt to repeat | 6 | 1 | 1 | 6 | `test_stt_crash_is_handled` |
+| 9 | Whisper | CUDA libraries missing on Windows | Crash at start-up | Exception on load / warm-up | Automatic fallback to CPU (slower) | 5 | 4 | 1 | 20 | Start-up log message |
+| 10 | Piper | Voice file missing / fails to load | No speech | Exception at start-up | Use Windows SAPI voice | 4 | 3 | 1 | 12 | Start-up log message |
+| 11 | Piper | Synthesis error mid-conversation | Missing sentence | Exception per sentence | Re-synthesise with SAPI; print text if that fails too | 5 | 1 | 2 | 10 | `test_tts_failure_switches_to_fallback_voice` |
+| 12 | VAD | Background noise triggers speech start | False turn, wasted compute | — (not yet detected) | Raise `vad.threshold`; Whisper empty-check catches most | 3 | 4 | 6 | 72 | Open – to evaluate with replay |
+| 13 | VAD | User pauses mid-sentence, turn ends early | Question cut off | — | Tune `vad.min_silence_ms` (trade-off with latency) | 4 | 5 | 6 | 120 | Open – measure with replay set |
+| 14 | VAD | Utterance never ends (constant noise) | Assistant never answers | `max_utterance_s` cap | Turn forced to end | 5 | 2 | 2 | 20 | Code review |
+| 15 | Audio | Mic buffer overflow | Audio glitch in transcript | `sounddevice` status flag | Logged, not fatal | 3 | 2 | 3 | 18 | Log message |
+| 16 | LLM | Answer contains markdown / emojis | TTS reads out symbols | — | System prompt + `clean_for_speech()` filter | 2 | 6 | 2 | 24 | `test_markdown_is_removed_for_speech` |
+
+## Highest-priority open items
+1. **#13 premature endpointing** (RPN 120): there is a direct trade-off between `min_silence_ms` and end-to-end latency. Record a replay set with natural pauses and sweep 400 / 600 / 800 ms.
+2. **#12 false triggers** (RPN 72): replay recordings of background noise (TV, typing) and measure the false-start rate per threshold.
+
+## How to add evidence
+- Unit tests: `pytest -q` (failure modes 2–8, 11 and 16 use fake components to inject each fault).
+- Field data: every turn's `events` column in `logs/latency.csv` records which fallback fired, so occurrence rates can be measured instead of estimated.

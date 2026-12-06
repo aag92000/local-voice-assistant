@@ -1,0 +1,163 @@
+"""Command-line entry point.
+
+    python -m voice_assistant                      # talk to it through the microphone
+    python -m voice_assistant --text               # type instead of speaking (no mic / Whisper needed)
+    python -m voice_assistant --replay recordings  # feed saved WAV files through the pipeline
+    python -m voice_assistant --list-devices       # show audio devices
+"""
+from __future__ import annotations
+
+import argparse
+import sys
+import time
+from datetime import datetime
+from pathlib import Path
+
+from . import __version__
+from .config import load_config
+from .latency import LatencyLogger, TurnTimer
+
+EXIT_WORDS = {"goodbye", "good bye", "bye", "exit", "quit", "stop listening"}
+
+
+def _is_exit(text: str) -> bool:
+    return text.lower().strip(" .!?,") in EXIT_WORDS
+
+
+def parse_args(argv=None):
+    p = argparse.ArgumentParser(prog="voice_assistant", description="Local offline voice assistant")
+    p.add_argument("--config", default="config.yaml", help="path to config file")
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--text", action="store_true", help="type your questions instead of speaking")
+    mode.add_argument("--replay", metavar="DIR", help="run every .wav file in DIR through the pipeline")
+    mode.add_argument("--list-devices", action="store_true", help="list audio devices and exit")
+    p.add_argument("--mute", action="store_true", help="don't play audio (still synthesises, for timing)")
+    p.add_argument("--save-audio", action="store_true", help="save each spoken utterance for later replay")
+    p.add_argument("--model", help="override the Ollama model, e.g. qwen2.5:3b")
+    p.add_argument("--stt-model", help="override the Whisper model, e.g. base.en")
+    p.add_argument("--version", action="version", version=__version__)
+    return p.parse_args(argv)
+
+
+def main(argv=None) -> int:
+    args = parse_args(argv)
+
+    if args.list_devices:
+        from .audio_io import list_devices
+
+        print(list_devices())
+        return 0
+
+    cfg = load_config(args.config)
+    if args.model:
+        cfg.llm.model = args.model
+    if args.stt_model:
+        cfg.stt.model = args.stt_model
+    if args.save_audio:
+        cfg.logging.save_utterances = True
+
+    # Heavy imports only after argument parsing, so --help is instant.
+    from .audio_io import Microphone, Speaker, load_wav_16k_mono, save_wav
+    from .llm import OllamaChat
+    from .pipeline import Assistant
+    from .tts import build_tts
+
+    print("Starting up...")
+    llm = OllamaChat(cfg.llm)
+    try:
+        llm.check()
+    except RuntimeError as exc:
+        print(f"\nERROR: {exc}")
+        return 1
+    t0 = time.perf_counter()
+    llm.warm_up()
+    print(f"[llm] '{cfg.llm.model}' ready ({time.perf_counter() - t0:.1f}s to load)")
+
+    stt = None
+    if not args.text:
+        from .stt import SpeechToText
+
+        stt = SpeechToText(cfg.stt)
+
+    tts, tts_fallback = build_tts(cfg.tts)
+    speaker = Speaker(cfg.audio, mute=args.mute)
+    assistant = Assistant(cfg, stt, llm, tts, tts_fallback, speaker)
+    logger = LatencyLogger(cfg.logging.latency_csv, cfg.stt.model if stt else "-", cfg.llm.model, tts.name)
+
+    mode = "text" if args.text else "replay" if args.replay else "live"
+    turn = 0
+
+    def run_turn(user_text_or_audio, speech_end: float) -> bool:
+        """Returns False when the user asked to stop."""
+        nonlocal turn
+        turn += 1
+        timer = TurnTimer(turn=turn, mode=mode)
+        timer.mark("speech_end", when=speech_end)
+        if isinstance(user_text_or_audio, str):
+            timer.mark("stt_done", when=speech_end)
+            text = user_text_or_audio.strip()
+            timer.transcript = text
+        else:
+            text = assistant.transcribe(user_text_or_audio, timer)
+            if text is None:
+                timer.mark("turn_end")
+                logger.write(timer)
+                return True
+            print(f"You: {text}")
+        if _is_exit(text):
+            assistant.say("Goodbye.")
+            return False
+        print("Assistant: ", end="", flush=True)
+        reply = assistant.respond(text, timer)
+        print(reply or "(no reply)")
+        print(timer.pretty())
+        logger.write(timer)
+        return True
+
+    try:
+        if mode == "text":
+            print("\nType a question (or 'quit').")
+            while True:
+                try:
+                    line = input("\nYou: ")
+                except EOFError:
+                    break
+                if not line.strip():
+                    continue
+                if not run_turn(line, time.perf_counter()):
+                    break
+
+        elif mode == "replay":
+            files = sorted(Path(args.replay).glob("*.wav"))
+            if not files:
+                print(f"No .wav files found in {args.replay}")
+                return 1
+            print(f"\nReplaying {len(files)} recordings from {args.replay}")
+            for f in files:
+                print(f"\n--- {f.name}")
+                audio = load_wav_16k_mono(f, cfg.audio.sample_rate)
+                llm.history.clear()   # each recording is an independent test case
+                run_turn(audio, time.perf_counter())
+
+        else:
+            mic = Microphone(cfg.audio, cfg.vad)
+            assistant.say("Hello. I'm listening.")
+            while True:
+                print("\nListening... (Ctrl+C to quit)")
+                utt = mic.listen(on_speech_start=lambda: print("  (hearing you)"))
+                if utt is None:
+                    continue
+                if cfg.logging.save_utterances:
+                    name = datetime.now().strftime("%Y%m%d_%H%M%S") + ".wav"
+                    save_wav(Path(cfg.logging.recordings_dir) / name, utt.audio, cfg.audio.sample_rate)
+                if not run_turn(utt.audio, utt.speech_end):
+                    break
+    except KeyboardInterrupt:
+        print("\nStopped.")
+
+    print(f"\nLatency log: {cfg.logging.latency_csv}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

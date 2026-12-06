@@ -1,0 +1,56 @@
+# Local Voice Assistant configuration
+# Every value here can be changed without touching the code.
+# Commit changes to this file alongside code changes: config is part of the system.
+
+audio:
+  sample_rate: 16000          # Whisper and Silero VAD both expect 16 kHz mono
+  input_device: null          # null = Windows default mic. Run `python -m voice_assistant --list-devices`
+  output_device: null         # null = Windows default speaker
+
+vad:
+  threshold: 0.5              # speech probability above which a frame counts as speech
+  min_silence_ms: 600         # silence needed to decide you've finished speaking (endpointing)
+  speech_pad_ms: 300          # audio kept from before speech started
+  max_utterance_s: 30         # hard cap on a single utterance
+
+stt:
+  model: small.en             # tiny.en | base.en | small.en | medium.en | large-v3
+  device: auto                # auto | cuda | cpu  (auto falls back to CPU if CUDA fails)
+  compute_type: auto          # auto -> float16 on GPU, int8 on CPU
+  beam_size: 1                # 1 = greedy, fastest
+  language: en
+  timeout_s: 10
+
+llm:
+  host: http://localhost:11434
+  model: llama3.2:3b
+  temperature: 0.3
+  seed: 42
+  num_predict: 200            # cap on answer length (tokens)
+  keep_alive: 30m             # keep model in memory between turns
+  first_token_soft_timeout_s: 2.5   # after this, speak the "filler" phrase
+  first_token_hard_timeout_s: 15    # after this, give up and apologise
+  inter_token_timeout_s: 10         # stall detection once streaming has started
+  max_history_turns: 6
+  system_prompt: >
+    You are a helpful voice assistant running entirely on the user's own computer.
+    Your replies are spoken aloud, so answer in short, natural sentences.
+    Never use markdown, bullet points, tables, code blocks or emojis.
+    Keep most answers to two or three sentences unless asked for more detail.
+
+tts:
+  engine: piper               # piper | sapi  (sapi = built-in Windows voice, used as fallback)
+  piper_voice: voices/en_GB-alba-medium.onnx
+  piper_use_cuda: false
+  sapi_rate: 185
+
+fallback_phrases:
+  filler: "Give me a moment."
+  stt_empty: "Sorry, I didn't catch that. Could you say it again?"
+  llm_failed: "Sorry, I'm having trouble thinking right now. Please try again in a moment."
+  llm_stalled: "Sorry, I lost my train of thought there."
+
+logging:
+  latency_csv: logs/latency.csv
+  save_utterances: false      # true = save each spoken input as WAV in recordings/ for replay
+  recordings_dir: recordings

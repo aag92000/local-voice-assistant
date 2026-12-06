@@ -1,0 +1,227 @@
+"""The turn pipeline:  transcript -> Ollama (streaming) -> sentences -> TTS -> speaker.
+
+Three stages run concurrently so the assistant starts talking after the first sentence:
+
+    main thread      : reads tokens from Ollama, splits them into sentences
+    tts thread       : synthesises each sentence as soon as it arrives
+    playback thread  : plays audio clips in order while the next one is being synthesised
+
+Resilience (Phase 3) lives here too: every wait has a timeout, and each failure mode
+has a defined, spoken fallback instead of silence or a crash.
+"""
+from __future__ import annotations
+
+import queue
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FutureTimeout
+from dataclasses import dataclass
+from typing import Optional
+
+import numpy as np
+
+from .config import Config
+from .latency import TurnTimer
+from .llm import Done, Failed, Token
+from .text_utils import SentenceSplitter
+
+_SENTINEL = object()
+
+
+@dataclass
+class SpeechItem:
+    text: str
+    is_filler: bool = False
+
+
+@dataclass
+class AudioItem:
+    audio: np.ndarray
+    sample_rate: int
+    is_filler: bool = False
+
+
+class Assistant:
+    def __init__(self, cfg: Config, stt, llm, tts, tts_fallback, speaker, verbose: bool = True):
+        self.cfg = cfg
+        self.stt = stt
+        self.llm = llm
+        self.tts = tts
+        self.tts_fallback = tts_fallback
+        self.speaker = speaker
+        self.verbose = verbose
+        self._stt_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="stt")
+
+    # ------------------------------------------------------------------ STT
+    def transcribe(self, audio: np.ndarray, timer: TurnTimer) -> Optional[str]:
+        """Transcribe with a timeout. Returns None (and speaks a prompt) if nothing usable was heard."""
+        future = self._stt_pool.submit(self.stt.transcribe, audio)
+        try:
+            text = future.result(timeout=self.cfg.stt.timeout_s)
+        except FutureTimeout:
+            timer.event("stt_timeout")
+            # The stuck call can't be killed; give future turns a fresh worker.
+            self._stt_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="stt")
+            text = ""
+        except Exception as exc:  # noqa: BLE001
+            timer.event("stt_error")
+            self._log(f"[stt] error: {exc}")
+            text = ""
+        timer.mark("stt_done")
+        text = text.strip()
+        timer.transcript = text
+        if len(text) < 2:
+            if "stt_timeout" not in timer.events and "stt_error" not in timer.events:
+                timer.event("stt_empty")
+            self.say(self.cfg.fallback_phrases.stt_empty, timer)
+            return None
+        return text
+
+    # ------------------------------------------------------------- one turn
+    def respond(self, user_text: str, timer: TurnTimer) -> str:
+        cfg, phrases = self.cfg.llm, self.cfg.fallback_phrases
+        speech_q: "queue.Queue" = queue.Queue()
+        audio_q: "queue.Queue" = queue.Queue()
+        tts_thread = threading.Thread(target=self._tts_worker, args=(speech_q, audio_q, timer), daemon=True)
+        play_thread = threading.Thread(target=self._playback_worker, args=(audio_q, timer), daemon=True)
+        tts_thread.start()
+        play_thread.start()
+
+        cancel = threading.Event()
+        timer.mark("llm_request")
+        tokens_q = self.llm.stream(user_text, cancel)
+        splitter = SentenceSplitter()
+        reply_parts: list = []
+        sentences_sent = 0
+        got_first_token = False
+        filler_spoken = False
+
+        def send(sentence: str) -> None:
+            nonlocal sentences_sent
+            if sentences_sent == 0:
+                timer.mark("first_sentence")
+            speech_q.put(SpeechItem(sentence))
+            sentences_sent += 1
+
+        try:
+            while True:
+                # Choose how long to wait for the next item, depending on where we are.
+                if not got_first_token:
+                    waited = time.perf_counter() - timer.get("llm_request")
+                    if not filler_spoken:
+                        wait = max(0.0, cfg.first_token_soft_timeout_s - waited)
+                    else:
+                        wait = max(0.0, cfg.first_token_hard_timeout_s - waited)
+                else:
+                    wait = cfg.inter_token_timeout_s
+
+                try:
+                    item = tokens_q.get(timeout=wait)
+                except queue.Empty:
+                    if not got_first_token and not filler_spoken:
+                        filler_spoken = True
+                        timer.event("filler_spoken")
+                        speech_q.put(SpeechItem(phrases.filler, is_filler=True))
+                        continue
+                    cancel.set()
+                    if not got_first_token:
+                        timer.event("llm_timeout")
+                        speech_q.put(SpeechItem(phrases.llm_failed, is_filler=True))
+                    else:
+                        timer.event("llm_stalled")
+                        for s in splitter.flush():
+                            send(s)
+                        speech_q.put(SpeechItem(phrases.llm_stalled, is_filler=True))
+                    break
+
+                if isinstance(item, Token):
+                    if not got_first_token:
+                        got_first_token = True
+                        timer.mark("llm_first_token")
+                    reply_parts.append(item.text)
+                    for s in splitter.feed(item.text):
+                        send(s)
+                elif isinstance(item, Done):
+                    timer.mark("llm_done")
+                    timer.llm_tokens = item.eval_count
+                    timer.llm_eval_s = item.eval_duration_s
+                    for s in splitter.flush():
+                        send(s)
+                    break
+                elif isinstance(item, Failed):
+                    timer.event("llm_error")
+                    self._log(f"[llm] error: {item.error}")
+                    for s in splitter.flush():
+                        send(s)
+                    speech_q.put(SpeechItem(phrases.llm_failed if not reply_parts else phrases.llm_stalled,
+                                            is_filler=True))
+                    break
+        except KeyboardInterrupt:
+            cancel.set()
+            self.speaker.stop()
+            raise
+        finally:
+            speech_q.put(_SENTINEL)
+
+        tts_thread.join()
+        play_thread.join()
+        timer.mark("turn_end")
+        reply = "".join(reply_parts).strip()
+        timer.reply = reply
+        if reply and "llm_error" not in timer.events:
+            self.llm.remember(user_text, reply)
+        return reply
+
+    def say(self, text: str, timer: Optional[TurnTimer] = None) -> None:
+        """Speak a fixed phrase (fallback messages, greetings)."""
+        audio, sr = self._synthesize(text, timer)
+        if timer is not None:
+            timer.mark("playback_start")
+        self.speaker.play(audio, sr)
+
+    # -------------------------------------------------------------- workers
+    def _synthesize(self, text: str, timer: Optional[TurnTimer]):
+        try:
+            return self.tts.synthesize(text)
+        except Exception as exc:  # noqa: BLE001
+            if timer is not None:
+                timer.event("tts_fallback")
+            self._log(f"[tts] {self.tts.name} failed ({exc}); using fallback")
+            if self.tts_fallback is not None:
+                try:
+                    return self.tts_fallback.synthesize(text)
+                except Exception as exc2:  # noqa: BLE001
+                    self._log(f"[tts] fallback failed too ({exc2})")
+            if timer is not None:
+                timer.event("tts_failed")
+            print(f"Assistant (text only): {text}")
+            return np.zeros(0, dtype=np.float32), 16000
+
+    def _tts_worker(self, speech_q, audio_q, timer: TurnTimer) -> None:
+        first_real = True
+        while True:
+            item = speech_q.get()
+            if item is _SENTINEL:
+                audio_q.put(_SENTINEL)
+                return
+            audio, sr = self._synthesize(item.text, timer)
+            if not item.is_filler and first_real:
+                timer.mark("tts_first_audio")
+                first_real = False
+            audio_q.put(AudioItem(audio, sr, item.is_filler))
+
+    def _playback_worker(self, audio_q, timer: TurnTimer) -> None:
+        while True:
+            item = audio_q.get()
+            if item is _SENTINEL:
+                return
+            # The first sound the user hears - filler or real answer - is what they perceive.
+            timer.mark("playback_start")
+            if not item.is_filler:
+                timer.mark("answer_playback")
+            self.speaker.play(item.audio, item.sample_rate)
+
+    def _log(self, msg: str) -> None:
+        if self.verbose:
+            print(msg)

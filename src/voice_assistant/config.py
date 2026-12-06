@@ -1,0 +1,104 @@
+"""Load config.yaml into simple typed dataclasses."""
+from __future__ import annotations
+
+from dataclasses import dataclass, field, fields
+from pathlib import Path
+from typing import Any, Optional
+
+import yaml
+
+
+@dataclass
+class AudioConfig:
+    sample_rate: int = 16000
+    input_device: Optional[Any] = None
+    output_device: Optional[Any] = None
+
+
+@dataclass
+class VadConfig:
+    threshold: float = 0.5
+    min_silence_ms: int = 600
+    speech_pad_ms: int = 300
+    max_utterance_s: float = 30
+
+
+@dataclass
+class SttConfig:
+    model: str = "small.en"
+    device: str = "auto"
+    compute_type: str = "auto"
+    beam_size: int = 1
+    language: str = "en"
+    timeout_s: float = 10
+
+
+@dataclass
+class LlmConfig:
+    host: str = "http://localhost:11434"
+    model: str = "llama3.2:3b"
+    temperature: float = 0.3
+    seed: Optional[int] = 42
+    num_predict: int = 200
+    keep_alive: str = "30m"
+    first_token_soft_timeout_s: float = 2.5
+    first_token_hard_timeout_s: float = 15
+    inter_token_timeout_s: float = 10
+    max_history_turns: int = 6
+    system_prompt: str = "You are a helpful voice assistant. Answer briefly."
+
+
+@dataclass
+class TtsConfig:
+    engine: str = "piper"
+    piper_voice: str = "voices/en_GB-alba-medium.onnx"
+    piper_use_cuda: bool = False
+    sapi_rate: int = 185
+
+
+@dataclass
+class FallbackPhrases:
+    filler: str = "Give me a moment."
+    stt_empty: str = "Sorry, I didn't catch that. Could you say it again?"
+    llm_failed: str = "Sorry, I'm having trouble thinking right now."
+    llm_stalled: str = "Sorry, I lost my train of thought there."
+
+
+@dataclass
+class LoggingConfig:
+    latency_csv: str = "logs/latency.csv"
+    save_utterances: bool = False
+    recordings_dir: str = "recordings"
+
+
+@dataclass
+class Config:
+    audio: AudioConfig = field(default_factory=AudioConfig)
+    vad: VadConfig = field(default_factory=VadConfig)
+    stt: SttConfig = field(default_factory=SttConfig)
+    llm: LlmConfig = field(default_factory=LlmConfig)
+    tts: TtsConfig = field(default_factory=TtsConfig)
+    fallback_phrases: FallbackPhrases = field(default_factory=FallbackPhrases)
+    logging: LoggingConfig = field(default_factory=LoggingConfig)
+
+
+def _build(cls, data: dict | None):
+    data = data or {}
+    known = {f.name for f in fields(cls)}
+    unknown = set(data) - known
+    if unknown:
+        raise ValueError(f"Unknown keys in config section {cls.__name__}: {sorted(unknown)}")
+    return cls(**data)
+
+
+def load_config(path: str | Path = "config.yaml") -> Config:
+    path = Path(path)
+    raw: dict = {}
+    if path.exists():
+        raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    section_types = {f.name: f.default_factory for f in fields(Config)}  # type: ignore[attr-defined]
+    kwargs = {}
+    for name, factory in section_types.items():
+        cls = type(factory())
+        kwargs[name] = _build(cls, raw.get(name))
+    return Config(**kwargs)
