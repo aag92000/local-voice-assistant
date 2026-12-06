@@ -37,7 +37,7 @@ Three threads run concurrently: the main thread reads tokens and splits them int
 
 ## Quick start (Windows)
 
-**Prerequisites:** [Python 3.12 (64-bit)](https://www.python.org/downloads/) and [Ollama for Windows](https://ollama.com/download).
+**Prerequisites:** [Python 3.10–3.13 (64-bit)](https://www.python.org/downloads/) and [Ollama for Windows](https://ollama.com/download).
 
 ```powershell
 git clone https://github.com/aag92000/local-voice-assistant.git

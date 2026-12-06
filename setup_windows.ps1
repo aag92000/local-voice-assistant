@@ -2,13 +2,14 @@
 #   powershell -ExecutionPolicy Bypass -File .\setup_windows.ps1
 #
 # Prerequisites (install first):
-#   - Python 3.12 (64-bit) from python.org - tick "Add python.exe to PATH"
+#   - Python 3.10-3.13 (64-bit) from python.org - tick "Add python.exe to PATH"
 #   - Ollama for Windows from https://ollama.com/download
 
 $ErrorActionPreference = "Stop"
 
 Write-Host "1/4  Creating virtual environment (.venv)"
-py -3.12 -m venv .venv
+python -m venv .venv
+if (-not (Test-Path .\.venv\Scripts\python.exe)) { throw "Could not create .venv - check that 'python --version' works (3.10 to 3.13)." }
 & .\.venv\Scripts\python.exe -m pip install --upgrade pip
 
 Write-Host "2/4  Installing the project and its dependencies"
