@@ -176,3 +176,17 @@ def test_stt_crash_is_handled():
     a, tts, timer = make(stt=FakeSTT(fail=True))
     assert a.transcribe(np.zeros(16000, dtype=np.float32), timer) is None
     assert "stt_error" in timer.events
+
+
+class BrokenSpeaker(FakeSpeaker):
+    def play(self, audio, sr):
+        raise OSError("Error opening OutputStream: Invalid sample rate")
+
+
+def test_speaker_failure_does_not_crash_turn():
+    a, tts, timer = make(tokens("The reply is still produced. And printed.") + [(0, Done())])
+    a.speaker = BrokenSpeaker()
+    reply = a.respond("q", timer)
+    assert reply == "The reply is still produced. And printed."
+    assert timer.events.count("playback_error") == 1
+    a.say("Hello.", timer)   # fixed phrases must not raise either

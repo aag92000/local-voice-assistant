@@ -178,7 +178,13 @@ class Assistant:
         audio, sr = self._synthesize(text, timer)
         if timer is not None:
             timer.mark("playback_start")
-        self.speaker.play(audio, sr)
+        try:
+            self.speaker.play(audio, sr)
+        except Exception as exc:  # noqa: BLE001
+            if timer is not None:
+                timer.event("playback_error")
+            self._log(f"[audio] playback failed ({exc.__class__.__name__}: {exc})")
+            print(f"Assistant (text only): {text}")
 
     # -------------------------------------------------------------- workers
     def _synthesize(self, text: str, timer: Optional[TurnTimer]):
@@ -216,11 +222,21 @@ class Assistant:
             item = audio_q.get()
             if item is _SENTINEL:
                 return
-            # The first sound the user hears - filler or real answer - is what they perceive.
-            timer.mark("playback_start")
-            if not item.is_filler:
-                timer.mark("answer_playback")
-            self.speaker.play(item.audio, item.sample_rate)
+            try:
+                self._play_item(item, timer)
+            except Exception as exc:  # noqa: BLE001 - a broken speaker must not kill the turn
+                if "playback_error" not in timer.events:
+                    timer.event("playback_error")
+                    self._log(f"[audio] playback failed ({exc.__class__.__name__}: {exc}). "
+                              f"Replies are still printed. Check the output device in config.yaml "
+                              f"(python -m voice_assistant --list-devices).")
+
+    def _play_item(self, item: "AudioItem", timer: TurnTimer) -> None:
+        # The first sound the user hears - filler or real answer - is what they perceive.
+        timer.mark("playback_start")
+        if not item.is_filler:
+            timer.mark("answer_playback")
+        self.speaker.play(item.audio, item.sample_rate)
 
     def _log(self, msg: str) -> None:
         if self.verbose:

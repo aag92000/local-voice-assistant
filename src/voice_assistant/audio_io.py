@@ -80,18 +80,41 @@ class Microphone:
 
 
 class Speaker:
-    """Plays float32 audio arrays, blocking until each finishes."""
+    """Plays float32 audio arrays, blocking until each finishes.
+
+    Many Windows output devices refuse sample rates other than their native one
+    (usually 44.1 or 48 kHz), while Piper voices produce 22.05 kHz. If opening the
+    stream at the source rate fails, the audio is resampled to the device's own
+    default rate and that rate is used for the rest of the session.
+    """
 
     def __init__(self, audio_cfg: AudioConfig, mute: bool = False):
         self.device = audio_cfg.output_device
         self.mute = mute
+        self._device_rate: Optional[int] = None   # set once the source rate has been rejected
+
+    def _native_rate(self, sd) -> int:
+        info = sd.query_devices(self.device, "output")
+        return int(info["default_samplerate"])
 
     def play(self, audio: np.ndarray, sample_rate: int) -> None:
         if self.mute or audio.size == 0:
             return
         import sounddevice as sd
 
-        sd.play(audio, sample_rate, device=self.device)
+        if self._device_rate is None:
+            try:
+                sd.play(audio, sample_rate, device=self.device)
+                sd.wait()
+                return
+            except sd.PortAudioError as exc:
+                self._device_rate = self._native_rate(sd)
+                if self._device_rate == sample_rate:
+                    raise
+                print(f"[audio] Speaker rejected {sample_rate} Hz ({exc}); "
+                      f"resampling to {self._device_rate} Hz from now on")
+        rate = self._device_rate
+        sd.play(resample_linear(audio, sample_rate, rate), rate, device=self.device)
         sd.wait()
 
     def stop(self) -> None:

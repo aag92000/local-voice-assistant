@@ -25,6 +25,7 @@ The ratings are initial engineering judgements. Update the O column from real da
 | 14 | VAD | Utterance never ends (constant noise) | Assistant never answers | `max_utterance_s` cap | Turn forced to end | 5 | 2 | 2 | 20 | Code review |
 | 15 | Audio | Mic buffer overflow | Audio glitch in transcript | `sounddevice` status flag | Logged, not fatal | 3 | 2 | 3 | 18 | Log message |
 | 16 | LLM | Answer contains markdown / emojis | TTS reads out symbols | — | System prompt + `clean_for_speech()` filter | 2 | 6 | 2 | 24 | `test_markdown_is_removed_for_speech` |
+| 17 | Audio | Output device rejects the TTS sample rate (e.g. Piper 22.05 kHz on a 48 kHz Windows device) | No speech; playback thread crashed | `PortAudioError` when opening the stream | Resample to the device's native rate for the rest of the session; any other playback error is logged once per turn and replies are still printed | 5 | 6 | 1 | 30 | `test_resamples_when_device_rejects_rate`, `test_speaker_failure_does_not_crash_turn` |
 
 ## Highest-priority open items
 1. **#13 premature endpointing** (RPN 120): there is a direct trade-off between `min_silence_ms` and end-to-end latency. Record a replay set with natural pauses and sweep 400 / 600 / 800 ms.
