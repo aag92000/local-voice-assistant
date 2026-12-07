@@ -65,6 +65,16 @@ class FallbackPhrases:
 
 
 @dataclass
+class ServerConfig:
+    host: str = "0.0.0.0"
+    port: int = 8443
+    https: bool = True
+    cert_file: str = "certs/cert.pem"
+    key_file: str = "certs/key.pem"
+    playback_ack_timeout_s: float = 5
+
+
+@dataclass
 class LoggingConfig:
     latency_csv: str = "logs/latency.csv"
     save_utterances: bool = False
@@ -79,6 +89,7 @@ class Config:
     llm: LlmConfig = field(default_factory=LlmConfig)
     tts: TtsConfig = field(default_factory=TtsConfig)
     fallback_phrases: FallbackPhrases = field(default_factory=FallbackPhrases)
+    server: ServerConfig = field(default_factory=ServerConfig)
     logging: LoggingConfig = field(default_factory=LoggingConfig)
 
 

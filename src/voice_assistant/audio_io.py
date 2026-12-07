@@ -27,17 +27,62 @@ def list_devices() -> str:
     return str(sd.query_devices())
 
 
+class UtteranceCollector:
+    """Feed 512-sample frames in one at a time; get an Utterance back when speech ends.
+
+    Shared by the local microphone and the iPad/browser client, so both use exactly
+    the same endpointing logic. `vad` is any callable frame -> speech probability.
+    """
+
+    def __init__(self, vad_cfg: VadConfig, sample_rate: int = 16000, vad=None):
+        self.cfg = vad_cfg
+        self.sr = sample_rate
+        self.vad = vad if vad is not None else StreamingVAD()
+        self.pad_frames = max(1, int(vad_cfg.speech_pad_ms / 1000 * sample_rate / FRAME_SAMPLES))
+        self.max_frames = int(vad_cfg.max_utterance_s * sample_rate / FRAME_SAMPLES)
+        self.reset()
+
+    def reset(self) -> None:
+        if hasattr(self.vad, "reset"):
+            self.vad.reset()
+        self.endpointer = Endpointer(self.cfg.threshold, self.cfg.min_silence_ms, self.sr)
+        self.pre_roll: collections.deque = collections.deque(maxlen=self.pad_frames)
+        self.speech: list = []
+
+    @property
+    def in_speech(self) -> bool:
+        return self.endpointer.triggered
+
+    def push(self, frame: np.ndarray, on_speech_start=None) -> Optional[Utterance]:
+        if frame.shape[0] != FRAME_SAMPLES:
+            return None
+        decision = self.endpointer.update(self.vad(frame))
+        if not self.endpointer.triggered and decision != "end":
+            self.pre_roll.append(frame)
+            return None
+        if decision == "start":
+            self.speech.extend(self.pre_roll)
+            self.pre_roll.clear()
+            if on_speech_start:
+                on_speech_start()
+        self.speech.append(frame)
+        if decision == "end" or len(self.speech) >= self.max_frames:
+            speech_end = time.perf_counter()
+            audio = np.concatenate(self.speech).astype(np.float32)
+            self.reset()
+            return Utterance(audio=audio, speech_end=speech_end, duration_s=len(audio) / self.sr)
+        return None
+
+
 class Microphone:
     def __init__(self, audio_cfg: AudioConfig, vad_cfg: VadConfig):
         self.audio_cfg = audio_cfg
-        self.vad_cfg = vad_cfg
-        self.vad = StreamingVAD()
+        self.collector = UtteranceCollector(vad_cfg, audio_cfg.sample_rate)
 
     def listen(self, on_speech_start=None) -> Optional[Utterance]:
-        """Block until one utterance has been spoken. Returns None if interrupted."""
+        """Block until one utterance has been spoken."""
         import sounddevice as sd
 
-        sr = self.audio_cfg.sample_rate
         frames: "queue.Queue[np.ndarray]" = queue.Queue()
 
         def callback(indata, _frames, _time, status):
@@ -46,37 +91,15 @@ class Microphone:
                 print(f"[mic] {status}")
             frames.put(indata[:, 0].copy())
 
-        pad_frames = max(1, int(self.vad_cfg.speech_pad_ms / 1000 * sr / FRAME_SAMPLES))
-        pre_roll: collections.deque = collections.deque(maxlen=pad_frames)
-        endpointer = Endpointer(self.vad_cfg.threshold, self.vad_cfg.min_silence_ms, sr)
-        max_frames = int(self.vad_cfg.max_utterance_s * sr / FRAME_SAMPLES)
-        self.vad.reset()
-        speech: list = []
-
+        self.collector.reset()
         with sd.InputStream(
-            samplerate=sr, channels=1, dtype="float32", blocksize=FRAME_SAMPLES,
-            device=self.audio_cfg.input_device, callback=callback,
+            samplerate=self.audio_cfg.sample_rate, channels=1, dtype="float32",
+            blocksize=FRAME_SAMPLES, device=self.audio_cfg.input_device, callback=callback,
         ):
             while True:
-                frame = frames.get()
-                if frame.shape[0] != FRAME_SAMPLES:
-                    continue
-                decision = endpointer.update(self.vad(frame))
-                if not endpointer.triggered and decision != "end":
-                    pre_roll.append(frame)
-                    continue
-                if decision == "start":
-                    speech.extend(pre_roll)
-                    pre_roll.clear()
-                    if on_speech_start:
-                        on_speech_start()
-                speech.append(frame)
-                if decision == "end" or len(speech) >= max_frames:
-                    speech_end = time.perf_counter()
-                    break
-
-        audio = np.concatenate(speech).astype(np.float32)
-        return Utterance(audio=audio, speech_end=speech_end, duration_s=len(audio) / sr)
+                utt = self.collector.push(frames.get(), on_speech_start)
+                if utt is not None:
+                    return utt
 
 
 class Speaker:
@@ -97,7 +120,10 @@ class Speaker:
         info = sd.query_devices(self.device, "output")
         return int(info["default_samplerate"])
 
-    def play(self, audio: np.ndarray, sample_rate: int) -> None:
+    def play(self, audio: np.ndarray, sample_rate: int, on_start=None, text: str = "") -> None:
+        """Play a clip. `on_start` is called when audio actually starts (used for latency marks)."""
+        if on_start:
+            on_start()
         if self.mute or audio.size == 0:
             return
         import sounddevice as sd

@@ -50,6 +50,14 @@ fallback_phrases:
   llm_failed: "Sorry, I'm having trouble thinking right now. Please try again in a moment."
   llm_stalled: "Sorry, I lost my train of thought there."
 
+server:                       # Phase 4: iPad / browser front end  (python -m voice_assistant --serve)
+  host: 0.0.0.0               # listen on all network interfaces so the iPad can connect
+  port: 8443
+  https: true                 # iPad Safari only allows the microphone on https:// pages
+  cert_file: certs/cert.pem   # created automatically (self-signed) if missing
+  key_file: certs/key.pem
+  playback_ack_timeout_s: 5   # how long to wait for the iPad to report that a clip started playing
+
 logging:
   latency_csv: logs/latency.csv
   save_utterances: false      # true = save each spoken input as WAV in recordings/ for replay

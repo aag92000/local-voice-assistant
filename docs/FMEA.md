@@ -1,6 +1,6 @@
 # Failure Modes and Effects Analysis (FMEA)
 
-Scope: the live voice pipeline (microphone → VAD → Whisper → Ollama → Piper → speaker).
+Scope: the live voice pipeline (microphone → VAD → Whisper → Ollama → Piper → speaker), including the Phase 4 iPad link.
 Goal: **the assistant never hangs silently and never crashes because one component misbehaves.**
 Every failure mode has a detection mechanism, a defined degraded behaviour, and test evidence.
 
@@ -26,6 +26,11 @@ The ratings are initial engineering judgements. Update the O column from real da
 | 15 | Audio | Mic buffer overflow | Audio glitch in transcript | `sounddevice` status flag | Logged, not fatal | 3 | 2 | 3 | 18 | Log message |
 | 16 | LLM | Answer contains markdown / emojis | TTS reads out symbols | — | System prompt + `clean_for_speech()` filter | 2 | 6 | 2 | 24 | `test_markdown_is_removed_for_speech` |
 | 17 | Audio | Output device rejects the TTS sample rate (e.g. Piper 22.05 kHz on a 48 kHz Windows device) | No speech; playback thread crashed | `PortAudioError` when opening the stream | Resample to the device's native rate for the rest of the session; any other playback error is logged once per turn and replies are still printed | 5 | 6 | 1 | 30 | `test_resamples_when_device_rejects_rate`, `test_speaker_failure_does_not_crash_turn` |
+| 18 | iPad link | Wi-Fi drops mid-conversation | Conversation stops | WebSocket close / missing acks | Page reconnects automatically with backoff; the new connection takes over the stale session at once | 5 | 4 | 2 | 40 | `test_device_can_reconnect_after_disconnect`, `test_new_device_takes_over_old_session` |
+| 19 | iPad link | iPad receives audio but never plays it (tab in background, decode error) | Server waits forever; next turn never starts | Playback-start ack timeout (`server.playback_ack_timeout_s`) | Clip marked `playback_error`; turn completes and listening resumes | 5 | 3 | 2 | 30 | `test_client_that_never_plays_audio_does_not_hang_server` |
+| 20 | iPad link | Assistant hears its own voice through the iPad mic | False turns, feedback loop | — (prevented by design) | Half duplex: the iPad streams only while the PC is listening and nothing is playing; browser echo cancellation on | 6 | 2 | 4 | 48 | Code review; manual test |
+| 21 | iPad link | Safari blocks the microphone (http:// page or untrusted certificate) | Voice input unavailable | `getUserMedia` error shown in the page | Typed questions still work; README gives the mkcert / Tailscale routes | 4 | 4 | 1 | 16 | Manual test |
+| 22 | iPad link | Two tabs or devices connect | Sessions fight over the model | Connection registry on the server | Newest connection takes over; the older page stops auto-reconnecting | 3 | 3 | 1 | 9 | `test_new_device_takes_over_old_session` |
 
 ## Highest-priority open items
 1. **#13 premature endpointing** (RPN 120): there is a direct trade-off between `min_silence_ms` and end-to-end latency. Record a replay set with natural pauses and sweep 400 / 600 / 800 ms.

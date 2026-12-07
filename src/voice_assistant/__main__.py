@@ -4,6 +4,7 @@
     python -m voice_assistant --text               # type instead of speaking (no mic / Whisper needed)
     python -m voice_assistant --replay recordings  # feed saved WAV files through the pipeline
     python -m voice_assistant --list-devices       # show audio devices
+    python -m voice_assistant --serve              # use an iPad / browser as mic and speaker
 """
 from __future__ import annotations
 
@@ -31,6 +32,7 @@ def parse_args(argv=None):
     mode.add_argument("--text", action="store_true", help="type your questions instead of speaking")
     mode.add_argument("--replay", metavar="DIR", help="run every .wav file in DIR through the pipeline")
     mode.add_argument("--list-devices", action="store_true", help="list audio devices and exit")
+    mode.add_argument("--serve", action="store_true", help="run the web server for the iPad / browser client")
     p.add_argument("--mute", action="store_true", help="don't play audio (still synthesises, for timing)")
     p.add_argument("--save-audio", action="store_true", help="save each spoken utterance for later replay")
     p.add_argument("--model", help="override the Ollama model, e.g. qwen2.5:3b")
@@ -55,6 +57,11 @@ def main(argv=None) -> int:
         cfg.stt.model = args.stt_model
     if args.save_audio:
         cfg.logging.save_utterances = True
+
+    if args.serve:
+        from .server import serve
+
+        return serve(cfg)
 
     # Heavy imports only after argument parsing, so --help is instant.
     from .audio_io import Microphone, Speaker, load_wav_16k_mono, save_wav

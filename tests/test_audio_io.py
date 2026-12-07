@@ -48,3 +48,23 @@ def test_plays_directly_when_rate_supported(monkeypatch):
 def test_resample_preserves_duration():
     out = resample_linear(np.ones(22050, dtype=np.float32), 22050, 44100)
     assert out.shape == (44100,) and out.dtype == np.float32
+
+
+def energy_vad(frame):
+    """Stand-in for Silero: loud frames are 'speech'."""
+    return 0.9 if np.abs(frame).mean() > 0.05 else 0.0
+
+
+def test_collector_returns_utterance_with_pre_roll():
+    from voice_assistant.audio_io import UtteranceCollector
+    from voice_assistant.config import VadConfig
+
+    c = UtteranceCollector(VadConfig(min_silence_ms=96, speech_pad_ms=64), vad=energy_vad)
+    quiet, loud = np.zeros(512, np.float32), np.full(512, 0.2, np.float32)
+    frames = [quiet] * 5 + [loud] * 10 + [quiet] * 3
+    results = [c.push(f) for f in frames]
+    utts = [u for u in results if u is not None]
+    assert len(utts) == 1 and results[-1] is utts[0]
+    # 2 pre-roll + 10 speech + 3 trailing silence frames
+    assert utts[0].audio.shape[0] == 15 * 512
+    assert not c.in_speech

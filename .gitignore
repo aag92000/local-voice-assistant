@@ -14,6 +14,9 @@ recordings/*
 logs/*
 !logs/.gitkeep
 
+# Generated HTTPS certificate (contains a private key)
+certs/
+
 # Editors / OS
 .vscode/
 .idea/

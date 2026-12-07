@@ -40,6 +40,7 @@ class AudioItem:
     audio: np.ndarray
     sample_rate: int
     is_filler: bool = False
+    text: str = ""
 
 
 class Assistant:
@@ -176,10 +177,9 @@ class Assistant:
     def say(self, text: str, timer: Optional[TurnTimer] = None) -> None:
         """Speak a fixed phrase (fallback messages, greetings)."""
         audio, sr = self._synthesize(text, timer)
-        if timer is not None:
-            timer.mark("playback_start")
+        on_start = (lambda: timer.mark("playback_start")) if timer is not None else None
         try:
-            self.speaker.play(audio, sr)
+            self.speaker.play(audio, sr, on_start=on_start, text=text)
         except Exception as exc:  # noqa: BLE001
             if timer is not None:
                 timer.event("playback_error")
@@ -215,7 +215,7 @@ class Assistant:
             if not item.is_filler and first_real:
                 timer.mark("tts_first_audio")
                 first_real = False
-            audio_q.put(AudioItem(audio, sr, item.is_filler))
+            audio_q.put(AudioItem(audio, sr, item.is_filler, item.text))
 
     def _playback_worker(self, audio_q, timer: TurnTimer) -> None:
         while True:
@@ -232,11 +232,14 @@ class Assistant:
                               f"(python -m voice_assistant --list-devices).")
 
     def _play_item(self, item: "AudioItem", timer: TurnTimer) -> None:
-        # The first sound the user hears - filler or real answer - is what they perceive.
-        timer.mark("playback_start")
-        if not item.is_filler:
-            timer.mark("answer_playback")
-        self.speaker.play(item.audio, item.sample_rate)
+        def started() -> None:
+            # The first sound the user hears - filler or real answer - is what they perceive.
+            # For a remote client this fires when the client reports playback has begun.
+            timer.mark("playback_start")
+            if not item.is_filler:
+                timer.mark("answer_playback")
+
+        self.speaker.play(item.audio, item.sample_rate, on_start=started, text=item.text)
 
     def _log(self, msg: str) -> None:
         if self.verbose:

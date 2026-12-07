@@ -13,7 +13,7 @@ if (-not (Test-Path .\.venv\Scripts\python.exe)) { throw "Could not create .venv
 & .\.venv\Scripts\python.exe -m pip install --upgrade pip
 
 Write-Host "2/4  Installing the project and its dependencies"
-& .\.venv\Scripts\python.exe -m pip install -e ".[analysis,dev]"
+& .\.venv\Scripts\python.exe -m pip install -e ".[server,analysis,dev]"
 
 Write-Host "3/4  Downloading the Piper voice (British English, 'alba')"
 & .\.venv\Scripts\python.exe -m piper_tts.download_voices en_GB-alba-medium --download-dir voices

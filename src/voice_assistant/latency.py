@@ -34,7 +34,7 @@ MARKS = (
 CSV_COLUMNS = [
     "timestamp", "turn", "mode", "stt_model", "llm_model", "tts_engine",
     "stt_ms", "llm_ttft_ms", "first_sentence_ms", "tts_ttfa_ms", "e2e_ms", "e2e_answer_ms",
-    "llm_total_ms", "turn_total_ms", "llm_tokens", "llm_tokens_per_s",
+    "llm_total_ms", "turn_total_ms", "llm_tokens", "llm_tokens_per_s", "net_rtt_ms",
     "events", "transcript", "reply",
 ]
 
@@ -55,6 +55,7 @@ class TurnTimer:
     reply: str = ""
     llm_tokens: Optional[int] = None
     llm_eval_s: Optional[float] = None
+    net_rtt_ms: Optional[float] = None    # iPad client only: last measured WebSocket round trip
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     def mark(self, name: str, when: Optional[float] = None, overwrite: bool = False) -> None:
@@ -87,6 +88,7 @@ class TurnTimer:
             "turn_total_ms": _ms(m("speech_end"), m("turn_end")),
             "llm_tokens": self.llm_tokens,
             "llm_tokens_per_s": tps,
+            "net_rtt_ms": None if self.net_rtt_ms is None else round(self.net_rtt_ms, 1),
         }
 
     def pretty(self) -> str:
@@ -103,6 +105,8 @@ class TurnTimer:
             line += f" (answer at {s['e2e_answer_ms']:.0f} ms)"
         if s["llm_tokens_per_s"]:
             line += f" | {s['llm_tokens_per_s']} tok/s"
+        if s["net_rtt_ms"] is not None:
+            line += f" | network RTT {s['net_rtt_ms']:.0f} ms"
         if self.events:
             line += f" | events: {','.join(self.events)}"
         return line
@@ -115,6 +119,13 @@ class LatencyLogger:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.meta = {"stt_model": stt_model, "llm_model": llm_model, "tts_engine": tts_engine}
+        if self.path.exists():
+            with self.path.open(newline="", encoding="utf-8") as fh:
+                header = next(csv.reader(fh), None)
+            if header != CSV_COLUMNS:
+                # Columns changed in a newer version: keep the old log rather than corrupt it.
+                stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+                self.path.rename(self.path.with_name(f"{self.path.stem}_old_{stamp}{self.path.suffix}"))
         if not self.path.exists():
             with self.path.open("w", newline="", encoding="utf-8") as fh:
                 csv.writer(fh).writerow(CSV_COLUMNS)

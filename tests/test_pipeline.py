@@ -55,7 +55,9 @@ class FakeSpeaker:
     def __init__(self):
         self.clips = 0
 
-    def play(self, audio, sr):
+    def play(self, audio, sr, on_start=None, text=""):
+        if on_start:
+            on_start()
         self.clips += 1
 
     def stop(self):
@@ -179,7 +181,7 @@ def test_stt_crash_is_handled():
 
 
 class BrokenSpeaker(FakeSpeaker):
-    def play(self, audio, sr):
+    def play(self, audio, sr, on_start=None, text=""):
         raise OSError("Error opening OutputStream: Invalid sample rate")
 
 

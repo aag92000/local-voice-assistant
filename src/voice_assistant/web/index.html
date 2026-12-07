@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Voice Assistant">
+<title>Local Voice Assistant</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --fg: #1d2330; --muted: #6b7280; --card: #ffffff; --line: #e5e7eb;
+    --listen: #2f7d5b; --think: #b7791f; --speak: #2b6cb0; --off: #9ca3af;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #111418; --fg: #e8eaed; --muted: #9aa0a6; --card: #1b1f24; --line: #2a2f36; }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg);
+    font: 17px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  body { display: flex; flex-direction: column; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+  header { display: flex; justify-content: space-between; align-items: center; padding: 14px 20px; border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 18px; margin: 0; font-weight: 600; }
+  #conn { font-size: 14px; color: var(--muted); display: flex; align-items: center; gap: 8px; }
+  #conn::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--off); }
+  #conn.on::before { background: var(--listen); }
+  main { flex: 1; display: grid; grid-template-columns: minmax(260px, 1fr) 2fr; gap: 0; min-height: 0; }
+  @media (max-width: 760px) { main { grid-template-columns: 1fr; grid-template-rows: auto 1fr; } }
+  #left { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 24px; }
+  #orb { width: 190px; height: 190px; border-radius: 50%; border: none; color: #fff; font-size: 20px; font-weight: 600;
+    background: var(--off); cursor: pointer; transition: background .25s, transform .1s; -webkit-tap-highlight-color: transparent; }
+  #orb:active { transform: scale(.97); }
+  #orb.listening { background: var(--listen); animation: pulse 2s ease-in-out infinite; }
+  #orb.thinking { background: var(--think); }
+  #orb.speaking { background: var(--speak); }
+  #orb.paused { background: var(--off); }
+  @keyframes pulse { 0%,100% { box-shadow: 0 0 0 0 rgba(47,125,91,.45); } 50% { box-shadow: 0 0 0 22px rgba(47,125,91,0); } }
+  #hint { color: var(--muted); font-size: 14px; text-align: center; max-width: 280px; }
+  #lat { font: 13px/1.5 ui-monospace, Menlo, monospace; color: var(--muted); text-align: center; min-height: 3em; }
+  #right { display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--line); }
+  @media (max-width: 760px) { #right { border-left: none; border-top: 1px solid var(--line); } }
+  #log { flex: 1; overflow-y: auto; padding: 16px 20px; display: flex; flex-direction: column; gap: 10px; }
+  .msg { max-width: 85%; padding: 10px 14px; border-radius: 16px; background: var(--card); border: 1px solid var(--line); white-space: pre-wrap; }
+  .you { align-self: flex-end; background: var(--speak); color: #fff; border-color: transparent; }
+  .sys { align-self: center; font-size: 14px; color: var(--muted); background: transparent; border: none; text-align: center; }
+  form { display: flex; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--line); }
+  input { flex: 1; font-size: 17px; padding: 10px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--fg); }
+  form button { font-size: 17px; padding: 10px 16px; border-radius: 12px; border: none; background: var(--speak); color: #fff; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Local Voice Assistant</h1>
+  <div id="conn">Not connected</div>
+</header>
+<main>
+  <section id="left">
+    <button id="orb" aria-live="polite">Tap to start</button>
+    <div id="hint">Speak naturally. Tap the circle to pause or resume the microphone.<br>Everything runs on your PC.</div>
+    <div id="lat"></div>
+  </section>
+  <section id="right">
+    <div id="log"></div>
+    <form id="textForm" autocomplete="off">
+      <input id="textIn" placeholder="Or type a question" enterkeyhint="send">
+      <button type="submit">Send</button>
+    </form>
+  </section>
+</main>
+
+<script>
+// Runs in the audio thread: converts the mic (usually 48 kHz) to 16 kHz int16 frames of 512 samples.
+const WORKLET = `
+class Mic16k extends AudioWorkletProcessor {
+  constructor() {
+    super();
+    this.ratio = sampleRate / 16000;
+    this.t = 0;          // position of next output sample, in input samples, relative to this block
+    this.prev = 0;       // last sample of the previous block (for interpolation across blocks)
+    this.out = new Int16Array(512);
+    this.n = 0;
+  }
+  process(inputs) {
+    const ch = inputs[0] && inputs[0][0];
+    if (!ch || ch.length === 0) return true;
+    const len = ch.length;
+    let t = this.t;
+    while (t < len - 1) {
+      const i = Math.floor(t);
+      const a = i < 0 ? this.prev : ch[i];
+      const b = ch[i + 1];
+      let v = a + (b - a) * (t - i);
+      v = v > 1 ? 1 : v < -1 ? -1 : v;
+      this.out[this.n++] = v * 32767;
+      if (this.n === 512) {
+        this.port.postMessage(this.out.buffer, [this.out.buffer]);
+        this.out = new Int16Array(512);
+        this.n = 0;
+      }
+      t += this.ratio;
+    }
+    this.t = t - len;
+    this.prev = ch[len - 1];
+    return true;
+  }
+}
+registerProcessor('mic16k', Mic16k);
+`;
+
+const $ = (id) => document.getElementById(id);
+let ws = null, ctx = null, started = false, micOn = true, micReady = false;
+let serverState = 'idle', playing = null, playQueue = [], pendingHeader = null;
+let decodeChain = Promise.resolve(), reconnectDelay = 1000, pingTimer = null, botBubble = null;
+let allowReconnect = true;
+
+function send(obj) { if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj)); }
+
+function addLog(kind, text) {
+  const d = document.createElement('div');
+  d.className = 'msg ' + kind;
+  d.textContent = text;
+  $('log').appendChild(d);
+  $('log').scrollTop = $('log').scrollHeight;
+  return d;
+}
+
+function updateUI() {
+  const orb = $('orb');
+  let label = 'Tap to start', cls = '';
+  if (started) {
+    if (!ws || ws.readyState !== WebSocket.OPEN) { label = 'Connecting…'; }
+    else if (playing || playQueue.length) { label = 'Speaking'; cls = 'speaking'; }
+    else if (serverState === 'thinking') { label = 'Thinking…'; cls = 'thinking'; }
+    else if (serverState === 'listening') {
+      if (!micReady) { label = 'Type below'; cls = 'paused'; }
+      else if (micOn) { label = 'Listening'; cls = 'listening'; }
+      else { label = 'Mic paused'; cls = 'paused'; }
+    }
+  }
+  orb.textContent = label;
+  orb.className = cls;
+}
+
+function setConn(on) {
+  $('conn').textContent = on ? 'Connected' : 'Not connected';
+  $('conn').className = on ? 'on' : '';
+}
+
+// ---------------------------------------------------------------- start / microphone
+async function start() {
+  if (started && !allowReconnect) {          // session was taken over by another tab/device
+    allowReconnect = true; reconnectDelay = 1000; connect(); return;
+  }
+  if (started) { micOn = !micOn; updateUI(); return; }
+  started = true;
+  updateUI();
+  ctx = new (window.AudioContext || window.webkitAudioContext)();
+  await ctx.resume();
+  // A silent buffer played inside the tap unlocks audio output on iOS.
+  const silent = ctx.createBufferSource();
+  silent.buffer = ctx.createBuffer(1, 1, 22050);
+  silent.connect(ctx.destination);
+  silent.start(0);
+  try {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      throw new Error('the page must be opened with https://');
+    }
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+    });
+    const url = URL.createObjectURL(new Blob([WORKLET], { type: 'application/javascript' }));
+    await ctx.audioWorklet.addModule(url);
+    const node = new AudioWorkletNode(ctx, 'mic16k');
+    node.port.onmessage = (e) => {
+      // Half duplex: only stream while the PC is listening and nothing is playing (no self-echo).
+      if (micOn && serverState === 'listening' && !playing && !playQueue.length &&
+          ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(e.data);
+      }
+    };
+    ctx.createMediaStreamSource(stream).connect(node);
+    const mute = ctx.createGain();       // keeps the worklet running without playing the mic back
+    mute.gain.value = 0;
+    node.connect(mute).connect(ctx.destination);
+    micReady = true;
+  } catch (err) {
+    addLog('sys', 'Microphone unavailable (' + err.message + '). You can still type questions.');
+  }
+  try { if (navigator.wakeLock) await navigator.wakeLock.request('screen'); } catch (e) { /* optional */ }
+  connect();
+}
+
+// ---------------------------------------------------------------- connection
+function connect() {
+  ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
+  ws.binaryType = 'arraybuffer';
+  ws.onopen = () => {
+    reconnectDelay = 1000;
+    setConn(true);
+    send({ type: 'ping', t: performance.now() });
+    pingTimer = setInterval(() => send({ type: 'ping', t: performance.now() }), 5000);
+    updateUI();
+  };
+  ws.onclose = () => {
+    setConn(false);
+    clearInterval(pingTimer);
+    serverState = 'idle';
+    stopPlayback(false);
+    updateUI();
+    if (!allowReconnect) { $('orb').textContent = 'Tap to reconnect'; return; }
+    setTimeout(connect, reconnectDelay);
+    reconnectDelay = Math.min(reconnectDelay * 2, 10000);
+  };
+  ws.onmessage = onMessage;
+}
+
+function onMessage(e) {
+  if (typeof e.data !== 'string') {
+    const h = pendingHeader;
+    pendingHeader = null;
+    if (h) enqueueAudio(h, e.data);
+    return;
+  }
+  const m = JSON.parse(e.data);
+  switch (m.type) {
+    case 'state':
+      serverState = m.state;
+      updateUI();
+      break;
+    case 'vad':
+      $('orb').textContent = 'Hearing you…';
+      break;
+    case 'transcript':
+      addLog('you', m.text);
+      botBubble = null;
+      break;
+    case 'audio':
+      pendingHeader = m;
+      if (m.text) {
+        if (!botBubble) botBubble = addLog('bot', m.text);
+        else { botBubble.textContent += ' ' + m.text; $('log').scrollTop = $('log').scrollHeight; }
+      }
+      break;
+    case 'turn':
+      if (m.reply && botBubble) botBubble.textContent = m.reply;
+      botBubble = null;
+      showLatency(m.latency, m.events);
+      break;
+    case 'pong':
+      send({ type: 'rtt', ms: performance.now() - m.t });
+      break;
+    case 'stop':
+      stopPlayback(true);
+      break;
+    case 'error':
+      if (m.takeover) allowReconnect = false;   // don't fight the other device for the session
+      addLog('sys', m.message);
+      break;
+  }
+}
+
+function showLatency(l, events) {
+  if (!l) return;
+  const f = (v) => (v === null || v === undefined) ? '–' : Math.round(v);
+  $('lat').textContent =
+    'end-to-end ' + f(l.e2e_ms) + ' ms\n' +
+    'STT ' + f(l.stt_ms) + ' · LLM ' + f(l.llm_ttft_ms) + ' · TTS ' + f(l.tts_ttfa_ms) +
+    ' · RTT ' + f(l.net_rtt_ms) + ' ms' + (events && events.length ? '\n' + events.join(', ') : '');
+  $('lat').style.whiteSpace = 'pre-line';
+}
+
+// ---------------------------------------------------------------- playback
+function enqueueAudio(h, buf) {
+  // Decode in arrival order, then play clips one after another.
+  decodeChain = decodeChain.then(() => new Promise((resolve) => {
+    ctx.decodeAudioData(buf,
+      (audioBuf) => { playQueue.push({ h, audioBuf }); playNext(); resolve(); },
+      () => { addLog('sys', 'Could not decode audio clip ' + h.seq);
+              send({ type: 'started', seq: h.seq }); send({ type: 'ended', seq: h.seq }); resolve(); });
+  }));
+}
+
+function playNext() {
+  if (playing || !playQueue.length) { updateUI(); return; }
+  const { h, audioBuf } = playQueue.shift();
+  const src = ctx.createBufferSource();
+  src.buffer = audioBuf;
+  src.connect(ctx.destination);
+  src.onended = () => { playing = null; send({ type: 'ended', seq: h.seq }); playNext(); };
+  playing = src;
+  src.start();
+  send({ type: 'started', seq: h.seq });
+  updateUI();
+}
+
+function stopPlayback(ack) {
+  const queued = playQueue;
+  playQueue = [];
+  if (ack) queued.forEach(({ h }) => { send({ type: 'started', seq: h.seq }); send({ type: 'ended', seq: h.seq }); });
+  if (playing) { try { playing.stop(); } catch (e) { /* already stopped */ } }
+  updateUI();
+}
+
+// ---------------------------------------------------------------- UI events
+$('orb').addEventListener('click', start);
+$('textForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const text = $('textIn').value.trim();
+  if (!text) return;
+  if (!started) await start();
+  const trySend = () => {
+    if (ws && ws.readyState === WebSocket.OPEN) { send({ type: 'text', text }); $('textIn').value = ''; }
+    else setTimeout(trySend, 200);
+  };
+  trySend();
+});
+updateUI();
+</script>
+</body>
+</html>

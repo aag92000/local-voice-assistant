@@ -57,6 +57,7 @@ python -m voice_assistant --save-audio        # also save each utterance to reco
 python -m voice_assistant --replay recordings # feed saved WAVs through the pipeline
 python -m voice_assistant --replay recordings --mute --model qwen2.5:3b   # silent benchmark run
 python -m voice_assistant --list-devices      # pick a mic / speaker, then set them in config.yaml
+python -m voice_assistant --serve             # use an iPad as mic + speaker (see below)
 ```
 
 Each turn prints its latency budget:
@@ -72,6 +73,50 @@ python scripts/plot_latency.py --out docs/latency_budget.png
 ```
 
 This prints P50 / P95 per configuration and saves a stacked bar chart per turn.
+
+## iPad as the microphone and speaker (Phase 4)
+
+The iPad becomes a thin voice front end: Safari captures your voice and plays the answers, while Whisper, Ollama and Piper keep running on the PC. Nothing leaves your home network.
+
+```mermaid
+flowchart LR
+    subgraph iPad [iPad Safari]
+      MIC2[Mic 48 kHz] --> RS[AudioWorklet<br/>resample to 16 kHz]
+      PLAY[Ordered clip playback]
+    end
+    subgraph PC [Windows PC]
+      WS[FastAPI WebSocket] --> VAD2[Silero VAD] --> PIPE[Whisper → Ollama → Piper]
+    end
+    RS -- "PCM frames (wss://)" --> WS
+    PIPE -- "WAV per sentence + text" --> PLAY
+    PLAY -- "started / ended acks" --> WS
+```
+
+**Start the server on the PC**
+
+```powershell
+python -m pip install -e ".[server]"     # once (already included by setup_windows.ps1)
+python -m voice_assistant --serve
+```
+
+It prints the address to open, for example `https://192.168.1.23:8443`. The first time, Windows Firewall asks whether Python may communicate on networks: allow **Private networks**, and make sure your Wi-Fi is set to Private in Windows settings.
+
+**Open it on the iPad**
+
+1. Join the same Wi-Fi network and open the printed `https://` address in **Safari**.
+2. Safari warns *"This Connection Is Not Private"*, because the server made its own certificate. Tap **Show Details → visit this website → Visit Website**.
+3. Tap the circle and allow microphone access. Then just talk. Tap the circle again to pause the mic, or type in the box instead.
+4. Optional: **Share → Add to Home Screen** for an app-like icon.
+
+If Safari still refuses the microphone, give the iPad a certificate it trusts:
+- **mkcert:** run `mkcert -install` and then `mkcert -cert-file certs/cert.pem -key-file certs/key.pem <pc-ip> localhost` on the PC. Copy mkcert's `rootCA.pem` to the iPad, install it, and enable it under *Settings → General → About → Certificate Trust Settings*.
+- **Tailscale:** install it on both devices, then `tailscale serve` gives the PC a real HTTPS address.
+
+**Design notes**
+- **Half duplex:** the iPad only streams microphone audio while the PC is listening and nothing is playing, so the assistant never hears itself.
+- **No gaps between sentences:** the PC sends each sentence as soon as it's synthesised, and the iPad queues and plays clips in order.
+- **Measured network cost:** the iPad pings every 5 s and the round-trip time is logged with each turn (`net_rtt_ms`, mode `ipad`). "Playback started" is taken from the iPad's own acknowledgement, so end-to-end latency includes the trip back over Wi-Fi. It is late by about half a round trip, while the uplink of your last words is not included, so the two roughly offset.
+- **Reconnects:** if the Wi-Fi drops, the page reconnects automatically. A new connection takes over any old one immediately, so a dead socket can't lock the iPad out. A second tab or device takes over the conversation and the first one stops retrying.
 
 ## Configuration
 
@@ -123,7 +168,7 @@ faster-whisper uses an NVIDIA GPU automatically if CUDA 12 cuBLAS and cuDNN 9 li
 - [x] Phase 1: streaming pipeline end to end
 - [x] Phase 2: per-stage latency budget, CSV logging, plots
 - [x] Phase 3: timeouts, fallbacks, replay mode, FMEA with tests
-- [ ] Phase 4: **iPad / browser client**, with a FastAPI + WebSocket server so an iPad's mic and speaker can be used while all processing stays on the PC
+- [x] Phase 4: iPad / browser client over HTTPS WebSockets, with network RTT in the latency budget
 - [ ] Barge-in: stop speaking when the user starts talking
 - [ ] `docs/RESULTS.md` with benchmark results
 
@@ -131,7 +176,9 @@ faster-whisper uses an NVIDIA GPU automatically if CUDA 12 cuBLAS and cuDNN 9 li
 
 ```
 src/voice_assistant/
-  __main__.py     CLI: live / text / replay modes
+  __main__.py     CLI: live / text / replay / serve modes
+  server.py       Phase 4: FastAPI WebSocket server, remote speaker, self-signed HTTPS
+  web/index.html  Phase 4: iPad / browser client (mic capture, playback, latency display)
   pipeline.py     turn orchestration, threads, timeouts, fallbacks
   audio_io.py     microphone capture with endpointing, playback, WAV helpers
   vad.py          streaming Silero VAD (ONNX) + endpointer
