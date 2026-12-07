@@ -38,3 +38,16 @@ def test_endpointer_brief_pause_does_not_end():
     ep = Endpointer(threshold=0.5, min_silence_ms=96)
     seq = [0.9, 0.1, 0.1, 0.9, 0.1, 0.1]
     assert "end" not in [ep.update(p) for p in seq]
+
+
+def test_two_second_pause_rule():
+    """With the default 2000 ms setting, a 1.5 s pause mid-question must not end the turn."""
+    from voice_assistant.config import VadConfig
+
+    ep = Endpointer(threshold=0.5, min_silence_ms=VadConfig().min_silence_ms)
+    frame_s = FRAME_SAMPLES / 16000
+    pause_15 = [0.0] * int(1.5 / frame_s)
+    assert [ep.update(p) for p in [0.9] * 10 + pause_15 + [0.9] * 10].count("end") == 0
+    decisions = [ep.update(0.0) for _ in range(int(2.0 / frame_s) + 1)]
+    assert decisions.count("end") == 1
+    assert decisions.index("end") * frame_s >= 1.95    # not before ~2 s of silence

@@ -9,7 +9,8 @@ audio:
 
 vad:
   threshold: 0.5              # speech probability above which a frame counts as speech
-  min_silence_ms: 600         # silence needed to decide you've finished speaking (endpointing)
+  min_silence_ms: 2000        # silence needed before the question is sent: long enough that a natural
+                              # pause mid-question does not cut you off. Lower = faster replies, more cut-offs
   speech_pad_ms: 300          # audio kept from before speech started
   max_utterance_s: 30         # hard cap on a single utterance
 
@@ -28,8 +29,8 @@ llm:
   seed: 42
   num_predict: 200            # cap on answer length (tokens)
   keep_alive: 30m             # keep model in memory between turns
-  first_token_soft_timeout_s: 2.5   # after this, speak the "filler" phrase
-  first_token_hard_timeout_s: 15    # after this, give up and apologise
+  first_token_soft_timeout_s: 10    # wait at least this long after the question before saying "Give me a moment"
+  first_token_hard_timeout_s: 30    # after this, give up and apologise
   inter_token_timeout_s: 10         # stall detection once streaming has started
   max_history_turns: 6
   system_prompt: >

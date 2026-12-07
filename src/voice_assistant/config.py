@@ -18,7 +18,7 @@ class AudioConfig:
 @dataclass
 class VadConfig:
     threshold: float = 0.5
-    min_silence_ms: int = 600
+    min_silence_ms: int = 2000
     speech_pad_ms: int = 300
     max_utterance_s: float = 30
 
@@ -41,8 +41,8 @@ class LlmConfig:
     seed: Optional[int] = 42
     num_predict: int = 200
     keep_alive: str = "30m"
-    first_token_soft_timeout_s: float = 2.5
-    first_token_hard_timeout_s: float = 15
+    first_token_soft_timeout_s: float = 10
+    first_token_hard_timeout_s: float = 30
     inter_token_timeout_s: float = 10
     max_history_turns: int = 6
     system_prompt: str = "You are a helpful voice assistant. Answer briefly."

@@ -7,6 +7,7 @@ but not for a live microphone, so this class keeps the recurrent state (h, c) an
 """
 from __future__ import annotations
 
+import math
 import os
 from typing import Optional
 
@@ -64,7 +65,8 @@ class Endpointer:
         self.threshold = threshold
         self.neg_threshold = max(threshold - 0.15, 0.01)   # hysteresis, as in Silero's own iterator
         frame_ms = FRAME_SAMPLES / sample_rate * 1000
-        self.silence_frames_needed = max(1, int(round(min_silence_ms / frame_ms)))
+        # round up, so the wait is never shorter than configured
+        self.silence_frames_needed = max(1, math.ceil(min_silence_ms / frame_ms - 1e-9))
         self.triggered = False
         self._silent_frames = 0
 

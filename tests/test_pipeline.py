@@ -192,3 +192,19 @@ def test_speaker_failure_does_not_crash_turn():
     assert reply == "The reply is still produced. And printed."
     assert timer.events.count("playback_error") == 1
     a.say("Hello.", timer)   # fixed phrases must not raise either
+
+
+def test_no_filler_if_answer_arrives_before_soft_timeout():
+    a, tts, timer = make([(0.35, Token("A quick enough answer here."))] + [(0, Done())],
+                         first_token_soft_timeout_s=0.5, first_token_hard_timeout_s=1.0)
+    a.respond("q", timer)
+    assert "filler_spoken" not in timer.events
+    assert a.cfg.fallback_phrases.filler not in tts.spoken
+
+
+def test_default_timings_match_requirements():
+    from voice_assistant.config import load_config
+
+    cfg = load_config("config.yaml")
+    assert cfg.llm.first_token_soft_timeout_s >= 10      # "Give me a moment" no sooner than 10 s
+    assert cfg.vad.min_silence_ms >= 2000                # 2 s of silence before the question is sent

@@ -66,6 +66,8 @@ Each turn prints its latency budget:
 [turn 3] STT    210 ms | LLM TTFT    380 ms | TTS first audio    140 ms | END-TO-END    890 ms | 42.5 tok/s
 ```
 
+The timings start when the assistant *decides* you have finished speaking. It waits for `vad.min_silence_ms` of silence first (2 s by default, so a pause mid-question does not cut you off), so the time from your last word to the reply is that wait plus END-TO-END.
+
 Plot the results:
 
 ```powershell
@@ -131,7 +133,7 @@ Record a fixed set of 20–30 questions once with `--save-audio`, then replay th
 | Whisper size | `--stt-model tiny.en / base.en / small.en` | STT ms vs transcription accuracy |
 | LLM choice | `--model llama3.2:3b / qwen2.5:3b / phi4-mini` | TTFT, tokens/s, answer quality |
 | Quantisation | e.g. `llama3.2:3b-instruct-q4_K_M` vs `-q8_0` | Speed vs quality trade-off |
-| Endpointing | `vad.min_silence_ms` 400 / 600 / 800 | Latency vs cutting the user off (FMEA #13) |
+| Endpointing | `vad.min_silence_ms` 1000 / 1500 / 2000 | Latency vs cutting the user off (FMEA #13) |
 | GPU vs CPU | `stt.device: cpu` vs `cuda` | Size of the STT share of the budget |
 
 Write up the results in `docs/RESULTS.md` with the charts. That write-up is the main portfolio deliverable.
@@ -140,8 +142,8 @@ Write up the results in `docs/RESULTS.md` with the charts. That write-up is the 
 
 | Situation | What happens |
 |---|---|
-| Model slow to respond (> 2.5 s) | Says "Give me a moment." and keeps waiting |
-| No response at all (> 15 s) | Cancels and apologises |
+| Model slow to respond (> 10 s) | Says "Give me a moment." and keeps waiting |
+| No response at all (> 30 s) | Cancels and apologises |
 | Answer stalls mid-stream | Speaks what arrived, then says so |
 | Ollama crashes | Spoken apology; the next turn works once Ollama is back |
 | Nothing intelligible heard | Asks the user to repeat |

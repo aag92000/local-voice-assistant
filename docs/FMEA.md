@@ -21,7 +21,7 @@ The ratings are initial engineering judgements. Update the O column from real da
 | 10 | Piper | Voice file missing / fails to load | No speech | Exception at start-up | Use Windows SAPI voice | 4 | 3 | 1 | 12 | Start-up log message |
 | 11 | Piper | Synthesis error mid-conversation | Missing sentence | Exception per sentence | Re-synthesise with SAPI; print text if that fails too | 5 | 1 | 2 | 10 | `test_tts_failure_switches_to_fallback_voice` |
 | 12 | VAD | Background noise triggers speech start | False turn, wasted compute | — (not yet detected) | Raise `vad.threshold`; Whisper empty-check catches most | 3 | 4 | 6 | 72 | Open – to evaluate with replay |
-| 13 | VAD | User pauses mid-sentence, turn ends early | Question cut off | — | Tune `vad.min_silence_ms` (trade-off with latency) | 4 | 5 | 6 | 120 | Open – measure with replay set |
+| 13 | VAD | User pauses mid-sentence, turn ends early | Question cut off | — | `vad.min_silence_ms` raised from 600 to 2000 ms so natural pauses do not end the turn (cost: about 1.4 s more before every reply) | 4 | 2 | 6 | 48 | Open – confirm with a replay set of questions with pauses |
 | 14 | VAD | Utterance never ends (constant noise) | Assistant never answers | `max_utterance_s` cap | Turn forced to end | 5 | 2 | 2 | 20 | Code review |
 | 15 | Audio | Mic buffer overflow | Audio glitch in transcript | `sounddevice` status flag | Logged, not fatal | 3 | 2 | 3 | 18 | Log message |
 | 16 | LLM | Answer contains markdown / emojis | TTS reads out symbols | — | System prompt + `clean_for_speech()` filter | 2 | 6 | 2 | 24 | `test_markdown_is_removed_for_speech` |
@@ -33,8 +33,8 @@ The ratings are initial engineering judgements. Update the O column from real da
 | 22 | iPad link | Two tabs or devices connect | Sessions fight over the model | Connection registry on the server | Newest connection takes over; the older page stops auto-reconnecting | 3 | 3 | 1 | 9 | `test_new_device_takes_over_old_session` |
 
 ## Highest-priority open items
-1. **#13 premature endpointing** (RPN 120): there is a direct trade-off between `min_silence_ms` and end-to-end latency. Record a replay set with natural pauses and sweep 400 / 600 / 800 ms.
-2. **#12 false triggers** (RPN 72): replay recordings of background noise (TV, typing) and measure the false-start rate per threshold.
+1. **#12 false triggers** (RPN 72): replay recordings of background noise (TV, typing) and measure the false-start rate per threshold.
+2. **#13 premature endpointing** (RPN 48, was 120 at 600 ms): the default is now 2000 ms, which trades about 1.4 s of extra response time for fewer cut-off questions. Record a replay set with natural pauses and sweep 1000 / 1500 / 2000 ms to find the lowest value that never cuts you off.
 
 ## How to add evidence
 - Unit tests: `pytest -q` (failure modes 2–8, 11 and 16 use fake components to inject each fault).
