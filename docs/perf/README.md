@@ -1,0 +1,52 @@
+# Performance tracking
+
+Each change aimed at latency is measured against a frozen baseline, using the same segments every time.
+
+## Baseline: 2026-12-08, version 0.1 (before the bottleneck fixes)
+
+Windows PC, CPU only. `stt.model small.en`, `yolo26n.pt` at imgsz 480, iPad camera at 4 fps, `llama3.2:3b`.
+Figures are medians; the full numbers are in [`baseline-2026-12-08.json`](baseline-2026-12-08.json).
+
+| Camera comments (15) | Median | | Voice questions (73) | Median |
+|---|---|---|---|---|
+| Debounce / cooldown | 1.01 s | | Speech recognition | 6.92 s |
+| **Queued + writing first sentence** | **6.22 s** | | **Model's first word** | 4.21 s |
+| Model's first word | 3.50 s | | Question to first audio | 11.64 s |
+| Text to speech start | 0.88 s | | Whisper timeouts | **38% of turns** |
+| iPad frame to YOLO | 0.04 s | | | |
+| YOLO per frame | 0.10 s | | | |
+| **Change to speech** | **11.98 s** | | | |
+
+Top two bottlenecks: comments queuing behind each other (camera), and speech recognition (voice).
+Model time to first word was second in both.
+
+## Changes in 0.2.0
+
+| # | Change | Targets |
+|---|---|---|
+| 1 | iPad session merges camera changes that queue up while it is speaking; changes that cancel out are dropped | Queued + writing first sentence |
+| 2 | YOLO slows to `vision.busy_fps` (1 fps) while Whisper or the model is working | CPU contention: speech recognition, first word, YOLO spikes |
+| 3 | Whisper `base.en` instead of `small.en` | Speech recognition time and timeouts |
+| 4 | Comments capped at 40 tokens and asked for at most 15 words | Writing the first sentence; time spent speaking |
+
+## Comparing
+
+Every log row now carries a `build` label (version, commit and key settings), so runs never get mixed up.
+After a session, from the project folder:
+
+```
+python scripts/compare_runs.py
+```
+
+This prints each segment's median for every build found in `logs/`, with the change against the baseline.
+To freeze a new reference point: `python scripts/compare_runs.py --save-baseline docs/perf/<name>.json`.
+
+For a fair comparison, repeat the same kind of session as the baseline: about 15 camera changes with the
+iPad camera (`--serve --watch --camera ipad`) and a set of spoken questions.
+
+## Results
+
+| Date | Build | Change to speech | Queue + sentence | First word | Speech recognition | Whisper timeouts |
+|---|---|---|---|---|---|---|
+| 2026-12-08 | 0.1 (baseline) | 11.98 s | 6.22 s | 3.50 s | 6.92 s | 38% |
+| _next session_ | 0.2.0 | | | | | |

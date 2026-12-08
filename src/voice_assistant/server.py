@@ -50,8 +50,8 @@ import numpy as np
 
 from .audio_io import UtteranceCollector
 from .config import Config
-from .latency import LatencyLogger, TurnTimer
-from .pipeline import Assistant
+from .latency import LatencyLogger, TurnTimer, build_label
+from .pipeline import Assistant, BusyFlag
 from .vad import FRAME_SAMPLES
 
 WEB_DIR = Path(__file__).parent / "web"
@@ -176,6 +176,7 @@ class Components:
     vision: object = None                                    # VisionWatcher, when the camera is on
     frame_sink: object = None                                # RemoteFrameSource, when the iPad is the camera
     make_commentary_llm: Optional[Callable[[], object]] = None   # set = speak when the scene changes
+    busy: object = None                                      # BusyFlag shared by all assistants and the camera
     vision_logger: object = None
 
 
@@ -197,6 +198,8 @@ class Session:
         self.assistant = Assistant(cfg, comp.stt, comp.make_llm(), comp.tts, comp.tts_fallback,
                                    self.speaker, verbose=verbose)
         self.assistant.context_provider = comp.context_provider
+        if comp.busy is not None:
+            self.assistant.busy = comp.busy
         self.assistant.on_text = self._send_text
         self.collector = UtteranceCollector(cfg.vad, cfg.audio.sample_rate, vad=comp.make_vad())
         self.listening = False
@@ -210,7 +213,10 @@ class Session:
             self.commentary = Assistant(cfg, None, comp.make_commentary_llm(), comp.tts,
                                         comp.tts_fallback, self.speaker, verbose=verbose)
             self.commentary.on_text = self._send_text
+            if comp.busy is not None:
+                self.commentary.busy = comp.busy
         self.pending_event = None
+        self.pending_merged = 0
         self.events_handled = 0
 
     # called from the WebSocket (event loop) side -------------------------------------
@@ -306,13 +312,39 @@ class Session:
         from .watch import merge_events
 
         self.pending_event = event if self.pending_event is None else merge_events(self.pending_event, event)
+        self._merge_waiting_events()
         if not self.collector.in_speech:       # never talk over someone who is mid-sentence
             self._event()
+
+    def _merge_waiting_events(self) -> None:
+        """Changes that arrived while the assistant was busy are merged into the pending one, so
+        it makes one up-to-date comment instead of working through a backlog of stale ones.
+        Microphone audio and typed questions keep their place in the queue."""
+        from .watch import merge_events
+
+        keep = []
+        while True:
+            try:
+                item = self.inbox.get_nowait()
+            except queue.Empty:
+                break
+            if isinstance(item, tuple) and item[0] == "event":
+                self.pending_event = merge_events(self.pending_event, item[1])
+                self.pending_merged += 1
+            else:
+                keep.append(item)
+        for item in keep:
+            self.inbox.put(item)
 
     def _event(self) -> None:
         from .watch import handle_event
 
+        from .watch import is_no_change
+
         event, self.pending_event = self.pending_event, None
+        merged, self.pending_merged = self.pending_merged, 0
+        if is_no_change(event):                 # queued changes cancelled each other out
+            return
         self.listening = False
         self.events_handled += 1
         self._set_state("thinking")
@@ -320,7 +352,8 @@ class Session:
         snap = self.vision.snapshot()
         row = handle_event(event, self.vision.describe(), self.commentary, self.vision_logger,
                            self.events_handled, getattr(self.vision, "fps", 0.0), mode="ipad-vision",
-                           verbose=self.verbose, frame_time=snap.frame_time if snap else None)
+                           verbose=self.verbose, frame_time=snap.frame_time if snap else None,
+                           skipped=merged)
         self.speaker.wait_idle()
         if self.closed.is_set():
             raise ClientGone()
@@ -624,7 +657,8 @@ def serve(cfg: Config, vision_watcher=None, commentary: bool = False) -> int:
         from .watch import VisionLatencyLogger, commentary_llm_config
 
         make_commentary_llm = lambda: OllamaChat(commentary_llm_config(cfg))  # noqa: E731
-        vision_logger = VisionLatencyLogger(cfg.vision.latency_csv, cfg.vision.model, cfg.vision.imgsz)
+        vision_logger = VisionLatencyLogger(cfg.vision.latency_csv, cfg.vision.model, cfg.vision.imgsz,
+                                            build=build_label(cfg))
     from .vision import RemoteFrameSource
 
     frame_sink = vision_watcher.source if isinstance(getattr(vision_watcher, "source", None),
@@ -632,8 +666,11 @@ def serve(cfg: Config, vision_watcher=None, commentary: bool = False) -> int:
     comp = Components(stt=stt, tts=tts, tts_fallback=tts_fallback,
                       make_llm=lambda: OllamaChat(cfg.llm), make_vad=StreamingVAD,
                       context_provider=context_provider, vision=vision_watcher, frame_sink=frame_sink,
-                      make_commentary_llm=make_commentary_llm, vision_logger=vision_logger)
-    logger = LatencyLogger(cfg.logging.latency_csv, cfg.stt.model, cfg.llm.model, tts.name)
+                      make_commentary_llm=make_commentary_llm, vision_logger=vision_logger,
+                      busy=BusyFlag())
+    if vision_watcher is not None:
+        vision_watcher.busy = comp.busy             # slow detection while transcribing or answering
+    logger = LatencyLogger(cfg.logging.latency_csv, cfg.stt.model, cfg.llm.model, tts.name, build=build_label(cfg))
     app = create_app(cfg, comp, logger)
 
     scheme = "https" if cfg.server.https else "http"

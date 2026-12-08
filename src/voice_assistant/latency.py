@@ -44,7 +44,7 @@ MARKS = (
 )
 
 CSV_COLUMNS = [
-    "timestamp", "turn", "mode", "stt_model", "llm_model", "tts_engine",
+    "timestamp", "build", "turn", "mode", "stt_model", "llm_model", "tts_engine",
     "stt_ms", "llm_ttft_ms", "first_sentence_ms", "tts_ttfa_ms", "e2e_ms", "e2e_answer_ms",
     "llm_total_ms", "turn_total_ms", "llm_tokens", "llm_tokens_per_s", "net_rtt_ms",
     "context_age_ms", "context_to_first_token_ms", "context_to_reply_ms",
@@ -143,6 +143,26 @@ class TurnTimer:
         return line
 
 
+def build_label(cfg=None) -> str:
+    """Which code and settings produced a log row, so runs can be compared later
+    (scripts/compare_runs.py groups by it). E.g. '0.2.0+24cd213 stt=base.en yolo=480@8'."""
+    import subprocess
+
+    from . import __version__
+
+    label = __version__
+    try:
+        commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True,
+                                timeout=3, cwd=Path(__file__).resolve().parent).stdout.strip()
+        if commit:
+            label += "+" + commit
+    except Exception:  # noqa: BLE001 - no git: the version alone will do
+        pass
+    if cfg is not None:
+        label += f" stt={cfg.stt.model} yolo={cfg.vision.imgsz}@{cfg.vision.max_fps:g}"
+    return label
+
+
 def console_text_printer(prefix: str = "Assistant: "):
     """An Assistant.on_text hook for the console: prints each sentence the moment it is ready
     and records when the first words and the full reply appeared on screen."""
@@ -218,9 +238,9 @@ class CsvLog:
 class LatencyLogger:
     """Appends one row per turn to a CSV file."""
 
-    def __init__(self, path: str | Path, stt_model: str, llm_model: str, tts_engine: str):
+    def __init__(self, path: str | Path, stt_model: str, llm_model: str, tts_engine: str, build: str = ""):
         self.log = CsvLog(path, CSV_COLUMNS)
-        self.meta = {"stt_model": stt_model, "llm_model": llm_model, "tts_engine": tts_engine}
+        self.meta = {"stt_model": stt_model, "llm_model": llm_model, "tts_engine": tts_engine, "build": build}
 
     @property
     def path(self) -> Path:

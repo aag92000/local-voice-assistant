@@ -1,0 +1,80 @@
+{
+  "camera": {
+    "pre-0.2": {
+      "n": 15,
+      "debounce": {
+        "median_s": 1.01,
+        "mean_s": 2.63,
+        "p95_s": 7.89
+      },
+      "queue_and_sentence": {
+        "median_s": 6.22,
+        "mean_s": 8.11,
+        "p95_s": 18.34
+      },
+      "first_word": {
+        "median_s": 3.5,
+        "mean_s": 3.62,
+        "p95_s": 4.26
+      },
+      "speech_start": {
+        "median_s": 0.88,
+        "mean_s": 0.9,
+        "p95_s": 1.26
+      },
+      "total": {
+        "median_s": 11.98,
+        "mean_s": 15.27,
+        "p95_s": 27.11
+      },
+      "frame_to_yolo": {
+        "median_s": 0.04,
+        "mean_s": 0.07,
+        "p95_s": 0.23
+      },
+      "yolo": {
+        "median_s": 0.1,
+        "mean_s": 0.2,
+        "p95_s": 0.59
+      }
+    }
+  },
+  "voice": {
+    "pre-0.2": {
+      "n": 73,
+      "stt": {
+        "median_s": 6.92,
+        "mean_s": 7.97,
+        "p95_s": 10.03
+      },
+      "first_word": {
+        "median_s": 4.21,
+        "mean_s": 9.47,
+        "p95_s": 18.9
+      },
+      "total": {
+        "median_s": 11.64,
+        "mean_s": 13.76,
+        "p95_s": 19.77
+      },
+      "stt_timeout_rate": 0.384
+    }
+  },
+  "_about": {
+    "recorded": "2026-12-08",
+    "camera_source": "vision_latency.csv, 15 iPad-camera comments 18:20-18:34, before fixes",
+    "voice_source": "latency_old_20261208_181939.csv, 73 iPad voice turns on 7-8 Dec, before fixes",
+    "settings": {
+      "stt.model": "small.en",
+      "vision.model": "yolo26n.pt",
+      "vision.imgsz": 480,
+      "vision.max_fps": 8,
+      "vision.ipad_fps": 4,
+      "llm.model": "llama3.2:3b",
+      "commentary num_predict": 60,
+      "queued iPad comments merged": false,
+      "YOLO slowed while busy": false
+    },
+    "hardware": "Windows PC, CPU only"
+  }
+}

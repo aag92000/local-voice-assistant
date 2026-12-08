@@ -19,7 +19,7 @@ from pathlib import Path
 
 from . import __version__
 from .config import load_config
-from .latency import LatencyLogger, TurnTimer, console_text_printer
+from .latency import LatencyLogger, TurnTimer, build_label, console_text_printer
 
 EXIT_WORDS = {"goodbye", "good bye", "bye", "exit", "quit", "stop listening"}
 
@@ -134,7 +134,9 @@ def main(argv=None) -> int:
         from .vision import VisionContext
 
         assistant.context_provider = VisionContext(watcher)
-    logger = LatencyLogger(cfg.logging.latency_csv, cfg.stt.model if stt else "-", cfg.llm.model, tts.name)
+        watcher.busy = assistant.busy           # slow detection while it transcribes or answers
+    logger = LatencyLogger(cfg.logging.latency_csv, cfg.stt.model if stt else "-", cfg.llm.model, tts.name,
+                           build=build_label(cfg))
 
     mode = "text" if args.text else "replay" if args.replay else "live"
     turn = 0
@@ -239,7 +241,8 @@ def _watch(cfg, args) -> int:
         print(f"\nERROR: could not start vision ({exc.__class__.__name__}: {exc}).\n"
               f'Install it with:  python -m pip install -e ".[vision]"')
         return 1
-    logger = VisionLatencyLogger(cfg.vision.latency_csv, cfg.vision.model, cfg.vision.imgsz)
+    watcher.busy = assistant.busy               # slow detection while a comment is being written
+    logger = VisionLatencyLogger(cfg.vision.latency_csv, cfg.vision.model, cfg.vision.imgsz, build=build_label(cfg))
     print("\nWatching. I'll speak when something changes. Press Ctrl+C to stop.")
     n = run_watch(cfg, watcher, assistant, logger)
     print(f"\n{n} scene changes handled. Latency log: {cfg.vision.latency_csv}")

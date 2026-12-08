@@ -15,7 +15,8 @@ vad:
   max_utterance_s: 30         # hard cap on a single utterance
 
 stt:
-  model: small.en             # tiny.en | base.en | small.en | medium.en | large-v3
+  model: base.en              # tiny.en | base.en | small.en | medium.en | large-v3
+                              # base.en: ~3x faster than small.en on a CPU, slightly less accurate
   device: auto                # auto | cuda | cpu  (auto falls back to CPU if CUDA fails)
   compute_type: auto          # auto -> float16 on GPU, int8 on CPU
   beam_size: 1                # 1 = greedy, fastest
@@ -65,6 +66,7 @@ vision:                       # Phase 5: webcam -> object detection -> reasoning
   device: cpu                 # cpu | 0 (first NVIDIA GPU)
   imgsz: 480                  # image size YOLO works at: 320 faster, 640 sees small objects better
   max_fps: 8                  # cap on detections per second, to leave CPU for Whisper and Ollama
+  busy_fps: 1                 # while Whisper or the model is working, slow detection to this (0 = don't)
   min_conf: 0.5               # ignore detections below this confidence
   ignore_classes: []          # e.g. [chair, dining table] to stop furniture being reported
   debounce_s: 1.0             # a change must hold this long before it counts (stops flicker)

@@ -194,6 +194,10 @@ The iPad's clock isn't the PC's clock, so the page estimates the offset between 
 
 Live JSON while `--serve` is running: `https://localhost:8443/metrics`.
 
+**Measuring improvements**
+
+Latency changes are tracked against a frozen baseline in [`docs/perf/`](docs/perf/README.md). Every log row records which build produced it, and `python scripts/compare_runs.py` shows each segment's median for every build against the baseline.
+
 **Tune it for your CPU**
 
 ```
@@ -263,6 +267,7 @@ faster-whisper uses an NVIDIA GPU automatically if CUDA 12 cuBLAS and cuDNN 9 li
 - [x] Phase 4: iPad / browser client over HTTPS WebSockets, with network RTT in the latency budget
 - [x] Phase 5: webcam vision (YOLO26 + tracking), spoken scene commentary, camera context for questions
 - [x] Phase 5b: the iPad as the camera, with comments spoken on the iPad
+- [x] 0.2.0: bottleneck fixes from measured logs (merged comments, YOLO slowed while busy, Whisper base.en, shorter comments)
 - [ ] Barge-in: stop speaking when the user starts talking
 - [ ] `docs/RESULTS.md` with benchmark results
 

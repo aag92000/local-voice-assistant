@@ -31,7 +31,7 @@ from .config import Config
 from .latency import CsvLog, TurnTimer
 from .vision import SceneEvent, VisionWatcher
 
-VISION_COLUMNS = ["timestamp", "event", "model", "imgsz", "detect_fps", "uplink_ms", "wait_ms",
+VISION_COLUMNS = ["timestamp", "build", "event", "model", "imgsz", "detect_fps", "uplink_ms", "wait_ms",
                   "frame_to_yolo_ms", "detect_ms", "confirm_ms", "context_to_first_token_ms",
                   "llm_ttft_ms", "tts_ttfa_ms", "text_display_ms", "e2e_text_ms", "e2e_ms",
                   "events", "change", "reply"]
@@ -42,9 +42,9 @@ def _ms(a, b):
 
 
 class VisionLatencyLogger:
-    def __init__(self, path: str, model: str, imgsz: int):
+    def __init__(self, path: str, model: str, imgsz: int, build: str = ""):
         self.log = CsvLog(path, VISION_COLUMNS)
-        self.meta = {"model": model, "imgsz": imgsz}
+        self.meta = {"model": model, "imgsz": imgsz, "build": build}
 
     @property
     def path(self) -> Path:
@@ -81,11 +81,17 @@ def commentary_prompt(event: SceneEvent, scene: str) -> str:
 
 
 def merge_events(older: SceneEvent, newer: SceneEvent) -> SceneEvent:
-    """Two changes that queued up while the assistant was busy become one comment."""
+    """Two changes that queued up while the assistant was busy become one comment, from the
+    scene before the first to the scene after the last."""
     if older.kind == "change" and newer.kind == "change":
         return SceneEvent("change", older.before, newer.after, older.first_seen, newer.confirmed,
-                          newer.infer_ms)
+                          newer.infer_ms, newer.frame)
     return newer
+
+
+def is_no_change(event: SceneEvent) -> bool:
+    """Queued changes can cancel out (a cup put down, then picked up): nothing to say."""
+    return event.kind == "change" and event.before == event.after
 
 
 def handle_event(event: SceneEvent, scene: str, assistant, logger: VisionLatencyLogger, n: int,
@@ -150,6 +156,8 @@ def run_watch(cfg: Config, watcher: VisionWatcher, assistant, logger: VisionLate
                     skipped += 1
                 except queue.Empty:
                     break
+            if is_no_change(event):
+                continue
             handled += 1
             snap = watcher.snapshot()
             handle_event(event, watcher.describe(), assistant, logger, handled, watcher.fps,
@@ -164,4 +172,4 @@ def run_watch(cfg: Config, watcher: VisionWatcher, assistant, logger: VisionLate
 def commentary_llm_config(cfg: Config):
     """Same model as the assistant, with the narrator prompt and no conversation memory."""
     return dataclasses.replace(cfg.llm, system_prompt=cfg.vision.commentary_prompt,
-                               max_history_turns=0, num_predict=60)
+                               max_history_turns=0, num_predict=40)

@@ -25,7 +25,7 @@ class VadConfig:
 
 @dataclass
 class SttConfig:
-    model: str = "small.en"
+    model: str = "base.en"
     device: str = "auto"
     compute_type: str = "auto"
     beam_size: int = 1
@@ -81,6 +81,7 @@ class VisionConfig:
     device: str = "cpu"
     imgsz: int = 480
     max_fps: float = 8
+    busy_fps: float = 1
     min_conf: float = 0.5
     ignore_classes: list = field(default_factory=list)
     debounce_s: float = 1.0
@@ -94,7 +95,8 @@ class VisionConfig:
     ipad_facing: str = "environment"
     commentary_prompt: str = (
         "You narrate what a camera in the user's home sees. You are told what changed and what "
-        "is in view. Reply with one short, natural spoken sentence. Never use markdown.")
+        "is in view. Reply with one short, natural spoken sentence of at most 15 words, about the "
+        "change only. Never use markdown.")
 
 
 @dataclass

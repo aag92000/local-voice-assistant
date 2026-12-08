@@ -14,6 +14,7 @@ from __future__ import annotations
 import queue
 import threading
 import time
+from contextlib import contextmanager
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
 from dataclasses import dataclass
@@ -27,6 +28,29 @@ from .llm import Done, Failed, Token
 from .text_utils import SentenceSplitter
 
 _SENTINEL = object()
+
+
+class BusyFlag:
+    """Set while speech recognition or the language model is working. On a CPU-only PC the
+    camera detector watches it and slows down, so the answer gets the processor."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._count = 0
+
+    @property
+    def busy(self) -> bool:
+        return self._count > 0
+
+    @contextmanager
+    def hold(self):
+        with self._lock:
+            self._count += 1
+        try:
+            yield
+        finally:
+            with self._lock:
+                self._count -= 1
 
 
 @dataclass
@@ -53,6 +77,8 @@ class Assistant:
         self.speaker = speaker
         self.verbose = verbose
         self._stt_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="stt")
+        # Shared with the camera detector, which slows down while this is set (see BusyFlag).
+        self.busy = BusyFlag()
         # Optional callable returning extra context for each turn, e.g. the current camera view.
         # If it has a `last_frame_time` attribute, the age of that picture is logged too.
         self.context_provider = None
@@ -62,6 +88,10 @@ class Assistant:
 
     # ------------------------------------------------------------------ STT
     def transcribe(self, audio: np.ndarray, timer: TurnTimer) -> Optional[str]:
+        with self.busy.hold():
+            return self._transcribe(audio, timer)
+
+    def _transcribe(self, audio: np.ndarray, timer: TurnTimer) -> Optional[str]:
         """Transcribe with a timeout. Returns None (and speaks a prompt) if nothing usable was heard."""
         future = self._stt_pool.submit(self.stt.transcribe, audio)
         try:
@@ -87,6 +117,10 @@ class Assistant:
 
     # ------------------------------------------------------------- one turn
     def respond(self, user_text: str, timer: TurnTimer) -> str:
+        with self.busy.hold():
+            return self._respond(user_text, timer)
+
+    def _respond(self, user_text: str, timer: TurnTimer) -> str:
         cfg, phrases = self.cfg.llm, self.cfg.fallback_phrases
         speech_q: "queue.Queue" = queue.Queue()
         audio_q: "queue.Queue" = queue.Queue()

@@ -478,6 +478,8 @@ class VisionWatcher:
         self.fps = 0.0
         self.errors = 0
         self.frames_processed = 0
+        self.busy = None                       # a BusyFlag: detection slows to cfg.busy_fps while it is set
+        self.throttled = False
         self.timings: "collections.deque[FrameTiming]" = collections.deque(maxlen=120)
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._run, daemon=True, name="vision")
@@ -511,6 +513,7 @@ class VisionWatcher:
             timings = list(self.timings)
             snap = self._snapshot
         out: dict = {"frames_processed": self.frames_processed, "errors": self.errors,
+                     "slowed_for_answer": self.throttled,
                      "camera": "waiting" if snap is None else ("lost" if self._camera_ok is False else "ok")}
         src = self.source
         for name in ("frames_received", "frames_rejected"):
@@ -546,7 +549,8 @@ class VisionWatcher:
 
     def _run(self) -> None:
         last_seq = -1
-        min_period = 1.0 / self.cfg.max_fps if self.cfg.max_fps > 0 else 0.0
+        full_period = 1.0 / self.cfg.max_fps if self.cfg.max_fps > 0 else 0.0
+        busy_period = 1.0 / self.cfg.busy_fps if self.cfg.busy_fps > 0 else 0.0
         while not self._stop.is_set():
             started = time.perf_counter()
             seq, frame, frame_time = self.source.latest()
@@ -586,6 +590,8 @@ class VisionWatcher:
                 self._show()
             elapsed = time.perf_counter() - started
             self.fps = 0.9 * self.fps + 0.1 * (1.0 / max(elapsed, 1e-3)) if self.fps else 1.0 / max(elapsed, 1e-3)
+            self.throttled = bool(self.busy is not None and self.busy.busy and busy_period)
+            min_period = max(full_period, busy_period) if self.throttled else full_period
             if min_period > elapsed:
                 self._stop.wait(min_period - elapsed)
 
