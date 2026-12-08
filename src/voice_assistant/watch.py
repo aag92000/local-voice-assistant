@@ -72,6 +72,41 @@ def commentary_prompt(event: SceneEvent, scene: str) -> str:
     return f"What changed: {event.describe()}\nWhat is in view now: {scene}"
 
 
+def merge_events(older: SceneEvent, newer: SceneEvent) -> SceneEvent:
+    """Two changes that queued up while the assistant was busy become one comment."""
+    if older.kind == "change" and newer.kind == "change":
+        return SceneEvent("change", older.before, newer.after, older.first_seen, newer.confirmed,
+                          newer.infer_ms)
+    return newer
+
+
+def handle_event(event: SceneEvent, scene: str, assistant, logger: VisionLatencyLogger, n: int,
+                 fps: float, mode: str = "vision", skipped: int = 0, verbose: bool = True) -> dict:
+    """Speak one comment for one scene event, and log its latency. Shared by --watch and the iPad."""
+    timer = TurnTimer(turn=n, mode=mode)
+    timer.mark("speech_end", when=event.first_seen)
+    timer.mark("stt_done", when=event.confirmed)
+    if skipped:
+        timer.event(f"coalesced_{skipped}")
+    if verbose:
+        print(f"\n[vision] {event.describe()}")
+    if event.kind != "change":
+        assistant.say(event.describe(), timer)
+        timer.reply = event.describe()
+    else:
+        if verbose:
+            print("Assistant: ", end="", flush=True)
+        reply = assistant.respond(commentary_prompt(event, scene), timer)
+        if verbose:
+            print(reply or "(no reply)")
+    row = logger.write(event, timer, fps)
+    if verbose:
+        print(f"[event {n}] detect {row['detect_ms']} ms @ {row['detect_fps']} fps | "
+              f"confirm {row['confirm_ms']} ms | LLM TTFT {row['llm_ttft_ms']} ms | "
+              f"END-TO-END {row['e2e_ms']} ms")
+    return row
+
+
 def run_watch(cfg: Config, watcher: VisionWatcher, assistant, logger: VisionLatencyLogger,
               stop_when_finished: bool = True, max_events: int | None = None) -> int:
     """Speak a short comment for each scene change until Ctrl+C (or the replay video ends)."""
@@ -88,31 +123,13 @@ def run_watch(cfg: Config, watcher: VisionWatcher, assistant, logger: VisionLate
             skipped = 0
             while True:
                 try:
-                    newer = watcher.events.get_nowait()
+                    event = merge_events(event, watcher.events.get_nowait())
+                    skipped += 1
                 except queue.Empty:
                     break
-                if event.kind == "change" and newer.kind == "change":
-                    newer = SceneEvent("change", event.before, newer.after, event.first_seen,
-                                       newer.confirmed, newer.infer_ms)
-                event, skipped = newer, skipped + 1
             handled += 1
-            timer = TurnTimer(turn=handled, mode="vision")
-            timer.mark("speech_end", when=event.first_seen)
-            timer.mark("stt_done", when=event.confirmed)
-            if skipped:
-                timer.event(f"coalesced_{skipped}")
-            print(f"\n[vision] {event.describe()}")
-            if event.kind != "change":
-                assistant.say(event.describe(), timer)
-            else:
-                prompt = commentary_prompt(event, watcher.describe())
-                print("Assistant: ", end="", flush=True)
-                reply = assistant.respond(prompt, timer)
-                print(reply or "(no reply)")
-            row = logger.write(event, timer, watcher.fps)
-            print(f"[event {handled}] detect {row['detect_ms']} ms @ {row['detect_fps']} fps | "
-                  f"confirm {row['confirm_ms']} ms | LLM TTFT {row['llm_ttft_ms']} ms | "
-                  f"END-TO-END {row['e2e_ms']} ms")
+            handle_event(event, watcher.describe(), assistant, logger, handled, watcher.fps,
+                         skipped=skipped)
     except KeyboardInterrupt:
         print("\nStopped.")
     finally:

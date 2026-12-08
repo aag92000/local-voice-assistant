@@ -1,6 +1,6 @@
 # Failure Modes and Effects Analysis (FMEA)
 
-Scope: the live voice pipeline (microphone → VAD → Whisper → Ollama → Piper → speaker), including the Phase 4 iPad link and the Phase 5 webcam vision.
+Scope: the live voice pipeline (microphone → VAD → Whisper → Ollama → Piper → speaker), including the Phase 4 iPad link and the Phase 5 vision pipeline (PC webcam or iPad camera).
 Goal: **the assistant never hangs silently and never crashes because one component misbehaves.**
 Every failure mode has a detection mechanism, a defined degraded behaviour, and test evidence.
 
@@ -39,12 +39,18 @@ The ratings are initial engineering judgements. Update the O column from real da
 | 28 | Detector | Object missed or misclassified (low light, unusual angle, not one of the 80 COCO classes) | Wrong or missing description | — (not detected) | Larger `imgsz` or `yolo26s.pt`; answers are framed as "the camera sees", not certainty | 5 | 5 | 8 | 200 | Open – measure on recorded clips of your own rooms |
 | 29 | LLM | Model invents objects not in the scene list | Confident false statement | — | Context instructs it never to invent objects; it only ever gets the text list | 6 | 3 | 7 | 126 | Open – add a check that compares reply nouns with detected classes |
 | 30 | CPU | Vision competes with Whisper and Ollama for a CPU-only PC | Slower voice replies | Latency logs from both pipelines | Detection capped at `vision.max_fps` (8); nano model; imgsz 480 | 4 | 6 | 3 | 72 | Benchmark with `scripts/bench_detector.py` |
+| 31 | iPad camera | Safari pauses the camera (app switched, screen locked) | Commentary about a view it no longer has | Frame age > `vision.stale_after_s` | Model told the view is unavailable; "camera feed has stopped" spoken; page restarts the camera when it is visible again | 5 | 6 | 2 | 60 | `test_disconnect_marks_camera_gone`; manual test |
+| 32 | iPad camera | Wi-Fi too slow for 4 frames/s | Frames pile up, view lags behind reality | WebSocket `bufferedAmount` on the iPad | Page skips frames above 256 KB backlog; PC keeps only the newest frame | 4 | 4 | 3 | 48 | Code review; skipped count shown on the page |
+| 33 | iPad camera | Corrupt or truncated JPEG | Detector crash, or stale frame reported as new | JPEG header check and decode result | Frame rejected and counted; previous good frame kept and not re-processed | 4 | 2 | 1 | 8 | `test_remote_source_decodes_newest_frame_and_rejects_junk` |
+| 34 | iPad camera | Scene comment while the user is speaking | User interrupted, question lost | Voice detection state on the PC | Comment queued until the question has been answered; queued changes merged | 5 | 3 | 1 | 15 | `test_comment_waits_until_the_user_has_finished_speaking` |
+| 35 | iPad camera | Frame timing: capture time on the iPad is unknown to the PC | End-to-end latency under-reported | — | Frame time estimated as arrival minus half the measured round trip; stated as an estimate | 2 | 8 | 5 | 80 | Open – add iPad-side timestamps with clock-offset estimation |
 
 ## Highest-priority open items
 1. **#28 missed or misclassified objects** (RPN 200): nothing can detect a miss automatically. Record short clips of the rooms the camera will watch, label what is actually there, and measure recall per class at imgsz 480 vs 640 and nano vs small.
 2. **#29 invented objects** (RPN 126): add an automatic check that compares the nouns in each reply with the detected classes, and log a `possible_hallucination` event when they differ. That would bring detection from 7 to about 3.
-3. **#12 background noise false starts** (RPN 72) and **#30 CPU contention** (RPN 72): measure both with the replay set and the two latency logs.
-4. **#13 premature endpointing** (RPN 48): confirm the 2 s setting with a replay set of questions with natural pauses.
+3. **#35 iPad frame timing** (RPN 80): low severity, but every iPad-camera latency figure depends on it. Send the iPad's capture time with each frame and estimate the clock offset from the existing pings.
+4. **#12 background noise false starts** (RPN 72) and **#30 CPU contention** (RPN 72): measure both with the replay set and the two latency logs.
+5. **#13 premature endpointing** (RPN 48): confirm the 2 s setting with a replay set of questions with natural pauses.
 
 ## How to add evidence
 - Unit tests: `pytest -q` (failure modes 2–8, 11 and 16 use fake components to inject each fault).

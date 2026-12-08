@@ -15,6 +15,7 @@ iPad -> PC
     {"type": "ping", "t"}       answered with {"type": "pong", "t"}
     {"type": "rtt", "ms"}       round-trip time measured by the iPad
     {"type": "text", "text"}    a typed question (no microphone needed)
+    {"type": "frame"}           followed by one binary JPEG camera frame (Phase 5, --camera ipad)
 PC -> iPad
     {"type": "state", "state"}  listening | thinking   (the iPad shows "speaking" while it plays audio)
     {"type": "vad", "speech"}   speech detected
@@ -22,6 +23,8 @@ PC -> iPad
     {"type": "transcript", "text"}
     {"type": "turn", "transcript", "reply", "latency", "events"}
     {"type": "error", "message"}
+    {"type": "config", "camera", "fps", "width", "quality", "facing"}   sent on connect
+    {"type": "commentary_start", "change"} / {"type": "commentary", "text", "latency"}
 
 The pipeline is the same one used locally. Only the "speaker" differs: RemoteSpeaker
 sends each clip to the iPad and reports back when it really started playing, so the
@@ -167,6 +170,10 @@ class Components:
     make_llm: Callable[[], object]
     make_vad: Callable[[], Callable[[np.ndarray], float]]
     context_provider: Optional[Callable[[], str]] = None     # e.g. the webcam view (Phase 5)
+    vision: object = None                                    # VisionWatcher, when the camera is on
+    frame_sink: object = None                                # RemoteFrameSource, when the iPad is the camera
+    make_commentary_llm: Optional[Callable[[], object]] = None   # set = speak when the scene changes
+    vision_logger: object = None
 
 
 class Session:
@@ -187,6 +194,15 @@ class Session:
         self.listening = False
         self.turn = 0
         self.taken_over = False
+        # Phase 5: spoken comments when the camera scene changes (narrator model, no memory)
+        self.vision = comp.vision
+        self.vision_logger = comp.vision_logger
+        self.commentary = None
+        if comp.make_commentary_llm is not None and comp.vision is not None:
+            self.commentary = Assistant(cfg, None, comp.make_commentary_llm(), comp.tts,
+                                        comp.tts_fallback, self.speaker, verbose=verbose)
+        self.pending_event = None
+        self.events_handled = 0
 
     # called from the WebSocket (event loop) side -------------------------------------
     def on_audio(self, frames: List[np.ndarray]) -> None:
@@ -196,6 +212,10 @@ class Session:
 
     def on_text(self, text: str) -> None:
         self.inbox.put(("text", text))
+
+    def on_event(self, event) -> None:
+        if self.commentary is not None:
+            self.inbox.put(("event", event))
 
     def close(self) -> None:
         self.closed.set()
@@ -215,12 +235,17 @@ class Session:
                 except queue.Empty:
                     continue
                 if isinstance(item, tuple):
-                    self._turn(text=item[1], speech_end=time.perf_counter())
+                    if item[0] == "text":
+                        self._turn(text=item[1], speech_end=time.perf_counter())
+                    elif item[0] == "event":
+                        self._queue_event(item[1])
                     continue
                 utt = self.collector.push(
                     item, on_speech_start=lambda: self.send_json({"type": "vad", "speech": True}))
                 if utt is not None:
                     self._turn(audio=utt.audio, speech_end=utt.speech_end)
+                if self.pending_event is not None and not self.collector.in_speech:
+                    self._event()
         except ClientGone:
             pass
         except Exception as exc:  # noqa: BLE001
@@ -230,6 +255,49 @@ class Session:
                     self.send_json({"type": "error", "message": str(exc)})
                 except Exception:  # noqa: BLE001
                     pass
+
+    # ---- scene commentary -----------------------------------------------------------
+    def _queue_event(self, event) -> None:
+        from .watch import merge_events
+
+        self.pending_event = event if self.pending_event is None else merge_events(self.pending_event, event)
+        if not self.collector.in_speech:       # never talk over someone who is mid-sentence
+            self._event()
+
+    def _event(self) -> None:
+        from .watch import handle_event
+
+        event, self.pending_event = self.pending_event, None
+        self.listening = False
+        self.events_handled += 1
+        self._set_state("thinking")
+        self.send_json({"type": "commentary_start", "change": event.describe()})
+        row = handle_event(event, self.vision.describe(), self.commentary, self.vision_logger,
+                           self.events_handled, getattr(self.vision, "fps", 0.0), mode="ipad-vision",
+                           verbose=self.verbose)
+        self.speaker.wait_idle()
+        if self.closed.is_set():
+            raise ClientGone()
+        self.send_json({"type": "commentary", "text": row.get("reply", ""), "change": event.describe(),
+                        "latency": {k: row.get(k) for k in ("detect_ms", "detect_fps", "confirm_ms",
+                                                            "llm_ttft_ms", "e2e_ms")}})
+        self._resume_listening()
+
+    def _resume_listening(self) -> None:
+        """Drop microphone audio captured while we were busy (it may hold our own voice),
+        keep typed questions and scene events, then listen again."""
+        keep = []
+        while True:
+            try:
+                item = self.inbox.get_nowait()
+            except queue.Empty:
+                break
+            if isinstance(item, tuple):
+                keep.append(item)
+        for item in keep:
+            self.inbox.put(item)
+        self.collector.reset()
+        self._set_state("listening")
 
     def _turn(self, speech_end: float, audio: Optional[np.ndarray] = None, text: Optional[str] = None):
         self.listening = False
@@ -259,14 +327,7 @@ class Session:
         self._log(timer.pretty())
         self.send_json({"type": "turn", "transcript": timer.transcript, "reply": reply,
                         "latency": timer.summary(), "events": timer.events})
-        # Discard anything captured while we were busy, then listen again.
-        while not self.inbox.empty():
-            try:
-                self.inbox.get_nowait()
-            except queue.Empty:
-                break
-        self.collector.reset()
-        self._set_state("listening")
+        self._resume_listening()
 
     def _log(self, msg: str) -> None:
         if self.verbose:
@@ -283,6 +344,20 @@ def create_app(cfg: Config, comp: Components, logger: LatencyLogger, verbose: bo
     # whose Wi-Fi dropped can reconnect at once instead of waiting for the dead socket to time out.
     active: dict = {"conn": None}          # (session, websocket, done-event, handler task)
     handover = asyncio.Lock()
+    camera_cfg = {"type": "config", "camera": comp.frame_sink is not None,
+                  "fps": cfg.vision.ipad_fps, "width": cfg.vision.ipad_width,
+                  "quality": cfg.vision.ipad_jpeg_quality, "facing": cfg.vision.ipad_facing}
+
+    if comp.vision is not None:
+        def dispatch_scene_events() -> None:
+            # Scene changes go to whoever is connected; with nobody listening they are dropped.
+            while True:
+                event = comp.vision.events.get()
+                conn = active["conn"]
+                if conn is not None:
+                    conn[0].on_event(event)
+
+        threading.Thread(target=dispatch_scene_events, daemon=True, name="scene-events").start()
 
     @app.get("/")
     def index():
@@ -325,8 +400,10 @@ def create_app(cfg: Config, comp: Components, logger: LatencyLogger, verbose: bo
             done = asyncio.Event()
             session = Session(cfg, comp, send_json, send_bytes, logger, verbose=verbose)
             active["conn"] = (session, ws, done, asyncio.current_task())
+            await ws.send_text(json.dumps(camera_cfg))
 
         assembler = FrameAssembler()
+        expecting_frame = False
         worker = threading.Thread(target=session.run, daemon=True, name="ipad-session")
         worker.start()
         if verbose:
@@ -337,7 +414,14 @@ def create_app(cfg: Config, comp: Components, logger: LatencyLogger, verbose: bo
                 if msg["type"] == "websocket.disconnect":
                     break
                 if msg.get("bytes") is not None:
-                    session.on_audio(assembler.add(msg["bytes"]))
+                    if expecting_frame:
+                        expecting_frame = False
+                        if comp.frame_sink is not None:
+                            # Taken half a round trip ago, on average.
+                            age = (session.rtt_ms or 0) / 2000
+                            comp.frame_sink.push(msg["bytes"], time.perf_counter() - age)
+                    else:
+                        session.on_audio(assembler.add(msg["bytes"]))
                     continue
                 data = json.loads(msg.get("text") or "{}")
                 kind = data.get("type")
@@ -349,6 +433,8 @@ def create_app(cfg: Config, comp: Components, logger: LatencyLogger, verbose: bo
                     session.rtt_ms = float(data.get("ms", 0))
                 elif kind == "text" and data.get("text", "").strip():
                     session.on_text(data["text"])
+                elif kind == "frame":
+                    expecting_frame = True
         except (WebSocketDisconnect, RuntimeError, ValueError):
             pass   # disconnected, closed by a takeover, or a malformed message
         except asyncio.CancelledError:
@@ -359,6 +445,8 @@ def create_app(cfg: Config, comp: Components, logger: LatencyLogger, verbose: bo
             # This block can itself be cancelled (e.g. server shutdown), so the bookkeeping
             # that must always happen sits in an inner `finally` with no awaits.
             session.close()
+            if comp.frame_sink is not None and active["conn"] is not None and active["conn"][0] is session:
+                comp.frame_sink.disconnect()
             try:
                 await loop.run_in_executor(None, worker.join, 5)
             finally:
@@ -427,7 +515,7 @@ def ensure_self_signed_cert(cert_file: str, key_file: str) -> None:
 
 
 # --------------------------------------------------------------------------- entry point
-def serve(cfg: Config, vision_watcher=None) -> int:
+def serve(cfg: Config, vision_watcher=None, commentary: bool = False) -> int:
     import uvicorn
 
     from .llm import OllamaChat
@@ -449,9 +537,20 @@ def serve(cfg: Config, vision_watcher=None) -> int:
         from .vision import vision_context
 
         context_provider = lambda: vision_context(vision_watcher)  # noqa: E731
+    make_commentary_llm = vision_logger = None
+    if vision_watcher is not None and commentary:
+        from .watch import VisionLatencyLogger, commentary_llm_config
+
+        make_commentary_llm = lambda: OllamaChat(commentary_llm_config(cfg))  # noqa: E731
+        vision_logger = VisionLatencyLogger(cfg.vision.latency_csv, cfg.vision.model, cfg.vision.imgsz)
+    from .vision import RemoteFrameSource
+
+    frame_sink = vision_watcher.source if isinstance(getattr(vision_watcher, "source", None),
+                                                     RemoteFrameSource) else None
     comp = Components(stt=stt, tts=tts, tts_fallback=tts_fallback,
                       make_llm=lambda: OllamaChat(cfg.llm), make_vad=StreamingVAD,
-                      context_provider=context_provider)
+                      context_provider=context_provider, vision=vision_watcher, frame_sink=frame_sink,
+                      make_commentary_llm=make_commentary_llm, vision_logger=vision_logger)
     logger = LatencyLogger(cfg.logging.latency_csv, cfg.stt.model, cfg.llm.model, tts.name)
     app = create_app(cfg, comp, logger)
 
@@ -464,6 +563,10 @@ def serve(cfg: Config, vision_watcher=None) -> int:
     for ip in local_ip_addresses() or ["<this-pc-ip>"]:
         print(f"   {scheme}://{ip}:{cfg.server.port}")
     print(f"On this PC: {scheme}://localhost:{cfg.server.port}")
+    if frame_sink is not None:
+        print("The iPad's camera is the vision source: allow camera access when Safari asks.")
+    if make_commentary_llm is not None:
+        print("Scene commentary is on: the iPad will speak when the camera view changes.")
     print("Press Ctrl+C to stop.\n")
     uvicorn.run(app, host=cfg.server.host, port=cfg.server.port, log_level="warning", **ssl)
     return 0

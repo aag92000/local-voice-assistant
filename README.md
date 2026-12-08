@@ -152,7 +152,34 @@ The first run downloads `yolo26n.pt` (about 5 MB) automatically.
 | `python -m voice_assistant --vision --text` | Type "what do you see?" |
 | `python -m voice_assistant --vision` | Ask by voice |
 | `python -m voice_assistant --vision --serve` | Ask from the iPad; the PC webcam watches |
+| `python -m voice_assistant --serve --vision --camera ipad` | The iPad is the camera too: ask "what do you see?" from the iPad |
+| `python -m voice_assistant --serve --watch --camera ipad` | The iPad is microphone, speaker **and** camera, and speaks when the scene changes |
 | `python -m voice_assistant --watch --camera desk.mp4` | Replay a recorded video instead of the webcam |
+
+**The iPad as the camera**
+
+With `--camera ipad`, the iPad page also opens the iPad's camera (the back camera by default). It shows a small preview with **Camera off** and **Flip camera** buttons, and sends 4 frames a second to the PC as JPEGs (640 px wide, about 30–70 KB each) over the same secure connection as the audio. All detection and reasoning still runs on the PC, so the iPad only needs to stay on the page. Stand it somewhere with a view of the room.
+
+```mermaid
+flowchart LR
+    subgraph iPad [iPad Safari]
+      CAMI[Camera] --> JPG[Canvas → JPEG<br/>4 fps, 640 px]
+      SPK[Speaker]
+    end
+    subgraph PC [Windows PC]
+      RFS[Newest-frame buffer] --> Y[YOLO26n] --> EV[Change detector] --> N[Narrator model] --> P[Piper]
+    end
+    JPG -- "wss://" --> RFS
+    P -- "spoken comment" --> SPK
+```
+
+How it behaves:
+- **It never talks over you.** If the scene changes while you're mid-sentence, the comment waits until your question has been answered.
+- **Slow Wi-Fi drops frames instead of queuing them.** If the connection backs up, the page skips frames, so the PC always works on a recent picture.
+- **Backgrounding is handled.** Safari pauses the camera when you switch apps. The PC notices the view has gone stale and stops describing it, and the page restarts the camera when you come back.
+- **Same camera rules as the microphone.** Safari only allows the camera on an `https://` page it trusts, so see the certificate notes in the iPad section above.
+
+Settings are in `config.yaml` under `vision:`: `ipad_fps`, `ipad_width`, `ipad_jpeg_quality` and `ipad_facing` (`environment` = back camera, `user` = front camera).
 
 **Tune it for your CPU**
 
@@ -222,6 +249,7 @@ faster-whisper uses an NVIDIA GPU automatically if CUDA 12 cuBLAS and cuDNN 9 li
 - [x] Phase 3: timeouts, fallbacks, replay mode, FMEA with tests
 - [x] Phase 4: iPad / browser client over HTTPS WebSockets, with network RTT in the latency budget
 - [x] Phase 5: webcam vision (YOLO26 + tracking), spoken scene commentary, camera context for questions
+- [x] Phase 5b: the iPad as the camera, with comments spoken on the iPad
 - [ ] Barge-in: stop speaking when the user starts talking
 - [ ] `docs/RESULTS.md` with benchmark results
 

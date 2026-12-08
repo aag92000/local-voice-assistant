@@ -51,6 +51,12 @@ def make_client(tmp_path, ack_timeout=2.0, reply="Bristol is lovely today. Shall
     return client, tmp_path / "lat.csv"
 
 
+def hello(ws):
+    """Read the server's greeting: camera settings, then the first 'listening' state."""
+    assert json.loads(ws.receive_text())["type"] == "config"
+    return json.loads(ws.receive_text())
+
+
 def run_turn(ws, ack=True):
     """Act like the iPad until the turn completes. Returns all JSON messages received."""
     msgs = []
@@ -80,7 +86,7 @@ def test_page_is_served(tmp_path):
 def test_typed_question_round_trip(tmp_path):
     client, csv_path = make_client(tmp_path)
     with client.websocket_connect("/ws") as ws:
-        assert json.loads(ws.receive_text()) == {"type": "state", "state": "listening"}
+        assert hello(ws) == {"type": "state", "state": "listening"}
         ws.send_text(json.dumps({"type": "text", "text": "hello"}))
         msgs = run_turn(ws)
     audio = [m for m in msgs if m["type"] == "audio"]
@@ -95,7 +101,7 @@ def test_typed_question_round_trip(tmp_path):
 def test_spoken_question_uses_server_side_vad(tmp_path):
     client, _ = make_client(tmp_path)
     with client.websocket_connect("/ws") as ws:
-        json.loads(ws.receive_text())                       # listening
+        hello(ws)                                           # listening
         ws.send_bytes(pcm(0.0, 4))                          # silence
         # Speech arrives in odd-sized chunks, as a real network would deliver it.
         speech = pcm(0.3, 12)
@@ -112,7 +118,7 @@ def test_spoken_question_uses_server_side_vad(tmp_path):
 def test_rtt_is_recorded(tmp_path):
     client, _ = make_client(tmp_path)
     with client.websocket_connect("/ws") as ws:
-        json.loads(ws.receive_text())
+        hello(ws)
         ws.send_text(json.dumps({"type": "ping", "t": 123.0}))
         assert json.loads(ws.receive_text()) == {"type": "pong", "t": 123.0}
         ws.send_text(json.dumps({"type": "rtt", "ms": 42.5}))
@@ -124,7 +130,7 @@ def test_rtt_is_recorded(tmp_path):
 def test_client_that_never_plays_audio_does_not_hang_server(tmp_path):
     client, _ = make_client(tmp_path, ack_timeout=0.3)
     with client.websocket_connect("/ws") as ws:
-        json.loads(ws.receive_text())
+        hello(ws)
         ws.send_text(json.dumps({"type": "text", "text": "hi"}))
         msgs = run_turn(ws, ack=False)
     turn = next(m for m in msgs if m["type"] == "turn")
@@ -134,11 +140,11 @@ def test_client_that_never_plays_audio_does_not_hang_server(tmp_path):
 def test_new_device_takes_over_old_session(tmp_path):
     client, _ = make_client(tmp_path)
     with client.websocket_connect("/ws") as ws1:
-        json.loads(ws1.receive_text())
+        hello(ws1)
         with client.websocket_connect("/ws") as ws2:
             m = json.loads(ws1.receive_text())
             assert m["type"] == "error" and m["takeover"] is True
-            assert json.loads(ws2.receive_text())["state"] == "listening"
+            assert hello(ws2)["state"] == "listening"
             ws2.send_text(json.dumps({"type": "text", "text": "hi"}))
             assert any(x["type"] == "turn" for x in run_turn(ws2))
 
@@ -155,7 +161,7 @@ def test_device_can_reconnect_after_disconnect(tmp_path):
     client, _ = make_client(tmp_path)
     for _ in range(2):
         with client.websocket_connect("/ws") as ws:
-            assert json.loads(ws.receive_text())["state"] == "listening"
+            assert hello(ws)["state"] == "listening"
             ws.send_text(json.dumps({"type": "text", "text": "hi"}))
             run_turn(ws)
     for _ in range(50):                      # the server notices the disconnect asynchronously

@@ -6,6 +6,7 @@
     python -m voice_assistant --list-devices       # show audio devices
     python -m voice_assistant --serve              # use an iPad / browser as mic and speaker
     python -m voice_assistant --watch              # webcam: spoken comments when the scene changes
+    python -m voice_assistant --serve --watch --camera ipad   # iPad is mic, speaker AND camera
     python -m voice_assistant --vision --text      # questions can use what the webcam sees
 """
 from __future__ import annotations
@@ -35,9 +36,11 @@ def parse_args(argv=None):
     mode.add_argument("--replay", metavar="DIR", help="run every .wav file in DIR through the pipeline")
     mode.add_argument("--list-devices", action="store_true", help="list audio devices and exit")
     mode.add_argument("--serve", action="store_true", help="run the web server for the iPad / browser client")
-    mode.add_argument("--watch", action="store_true", help="webcam mode: comment out loud when the scene changes")
+    p.add_argument("--watch", action="store_true",
+                   help="comment out loud when the camera scene changes (alone, or with --serve for the iPad)")
     p.add_argument("--vision", action="store_true", help="turn the webcam on so answers can use what it sees")
-    p.add_argument("--camera", metavar="SOURCE", help="webcam number (0, 1, ...) or a video file to replay")
+    p.add_argument("--camera", metavar="SOURCE",
+                   help="webcam number (0, 1, ...), 'ipad' (needs --serve), or a video file to replay")
     p.add_argument("--show", action="store_true", help="show the camera picture with detection boxes")
     p.add_argument("--mute", action="store_true", help="don't play audio (still synthesises, for timing)")
     p.add_argument("--save-audio", action="store_true", help="save each spoken utterance for later replay")
@@ -68,20 +71,34 @@ def main(argv=None) -> int:
     if args.show:
         cfg.vision.show_window = True
 
-    if args.watch:
+    from .vision import is_ipad_source
+
+    if is_ipad_source(cfg.vision.source) and not args.serve and (args.vision or args.watch):
+        print("ERROR: the iPad camera works through the iPad page, so it needs --serve, for example:\n"
+              "  python -m voice_assistant --serve --watch --camera ipad")
+        return 2
+    if args.watch and (args.text or args.replay):
+        print("ERROR: --watch runs on its own, or with --serve to use the iPad.")
+        return 2
+    if args.watch and not args.serve:
         return _watch(cfg, args)
 
     watcher = None
-    if args.vision:
+    if args.vision or args.watch:
         from .vision import start_vision
 
-        watcher = start_vision(cfg.vision)
+        try:
+            watcher = start_vision(cfg.vision)
+        except Exception as exc:  # noqa: BLE001
+            print(f"\nERROR: could not start vision ({exc.__class__.__name__}: {exc}).\n"
+                  f'Install it with:  python -m pip install -e ".[vision]"')
+            return 1
 
     if args.serve:
         from .server import serve
 
         try:
-            return serve(cfg, vision_watcher=watcher)
+            return serve(cfg, vision_watcher=watcher, commentary=args.watch)
         finally:
             if watcher:
                 watcher.stop()

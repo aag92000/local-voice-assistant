@@ -88,6 +88,10 @@ class VisionConfig:
     stale_after_s: float = 2.0
     show_window: bool = False
     latency_csv: str = "logs/vision_latency.csv"
+    ipad_fps: float = 4
+    ipad_width: int = 640
+    ipad_jpeg_quality: float = 0.7
+    ipad_facing: str = "environment"
     commentary_prompt: str = (
         "You narrate what a camera in the user's home sees. You are told what changed and what "
         "is in view. Reply with one short, natural spoken sentence. Never use markdown.")

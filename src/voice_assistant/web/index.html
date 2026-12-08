@@ -36,6 +36,15 @@
   @keyframes pulse { 0%,100% { box-shadow: 0 0 0 0 rgba(47,125,91,.45); } 50% { box-shadow: 0 0 0 22px rgba(47,125,91,0); } }
   #hint { color: var(--muted); font-size: 14px; text-align: center; max-width: 280px; }
   #lat { font: 13px/1.5 ui-monospace, Menlo, monospace; color: var(--muted); text-align: center; min-height: 3em; }
+  #cam { display: none; flex-direction: column; align-items: center; gap: 8px; }
+  #cam.on { display: flex; }
+  #preview { width: 240px; max-width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 12px;
+    background: #000; border: 1px solid var(--line); }
+  #camButtons { display: flex; gap: 8px; }
+  #camButtons button { font-size: 14px; padding: 6px 12px; border-radius: 10px; border: 1px solid var(--line);
+    background: var(--card); color: var(--fg); }
+  #camStatus { font-size: 13px; color: var(--muted); }
+  .cam { align-self: flex-start; font-size: 13px; color: var(--muted); background: transparent; border: none; padding: 0 4px; }
   #right { display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--line); }
   @media (max-width: 760px) { #right { border-left: none; border-top: 1px solid var(--line); } }
   #log { flex: 1; overflow-y: auto; padding: 16px 20px; display: flex; flex-direction: column; gap: 10px; }
@@ -56,6 +65,14 @@
   <section id="left">
     <button id="orb" aria-live="polite">Tap to start</button>
     <div id="hint">Speak naturally. Tap the circle to pause or resume the microphone.<br>Everything runs on your PC.</div>
+    <div id="cam">
+      <video id="preview" playsinline muted autoplay></video>
+      <div id="camButtons">
+        <button id="camToggle" type="button">Camera off</button>
+        <button id="camFlip" type="button">Flip camera</button>
+      </div>
+      <div id="camStatus"></div>
+    </div>
     <div id="lat"></div>
   </section>
   <section id="right">
@@ -111,6 +128,10 @@ let ws = null, ctx = null, started = false, micOn = true, micReady = false;
 let serverState = 'idle', playing = null, playQueue = [], pendingHeader = null;
 let decodeChain = Promise.resolve(), reconnectDelay = 1000, pingTimer = null, botBubble = null;
 let allowReconnect = true;
+// Phase 5: the iPad as the camera. The PC says in its 'config' message whether it wants frames.
+let camCfg = null, camStream = null, camOn = true, camFacing = 'environment', camTimer = null;
+let camBusy = false, framesSent = 0, framesDropped = 0;
+const camCanvas = document.createElement('canvas');
 
 function send(obj) { if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj)); }
 
@@ -251,6 +272,25 @@ function onMessage(e) {
     case 'stop':
       stopPlayback(true);
       break;
+    case 'config':
+      camCfg = m;
+      if (m.facing) camFacing = m.facing;
+      if (m.camera) { $('cam').className = 'on'; if (camOn) startCamera(); }
+      break;
+    case 'commentary_start':
+      addLog('cam', 'Camera: ' + m.change);
+      botBubble = null;
+      break;
+    case 'commentary':
+      botBubble = null;
+      if (m.latency) {
+        const f = (v) => (v === null || v === undefined) ? '–' : Math.round(v);
+        $('lat').textContent = 'camera to speech ' + f(m.latency.e2e_ms) + ' ms\n' +
+          'detect ' + f(m.latency.detect_ms) + ' ms @ ' + f(m.latency.detect_fps) + ' fps · LLM ' +
+          f(m.latency.llm_ttft_ms) + ' ms';
+        $('lat').style.whiteSpace = 'pre-line';
+      }
+      break;
     case 'error':
       if (m.takeover) allowReconnect = false;   // don't fight the other device for the session
       addLog('sys', m.message);
@@ -299,6 +339,84 @@ function stopPlayback(ack) {
   if (playing) { try { playing.stop(); } catch (e) { /* already stopped */ } }
   updateUI();
 }
+
+// ---------------------------------------------------------------- camera (iPad as the eyes)
+async function startCamera() {
+  if (!camCfg || !camCfg.camera || !camOn) return;
+  stopCamera();
+  try {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      throw new Error('the page must be opened with https://');
+    }
+    camStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: camFacing, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false
+    });
+    const v = $('preview');
+    v.srcObject = camStream;
+    await v.play().catch(() => {});
+    camStream.getVideoTracks()[0].addEventListener('ended', () => { $('camStatus').textContent = 'Camera stopped'; });
+    camTimer = setInterval(sendFrame, 1000 / Math.max(0.5, camCfg.fps || 4));
+    $('camStatus').textContent = 'Sending ' + (camCfg.fps || 4) + ' frames/s';
+  } catch (err) {
+    $('camStatus').textContent = 'Camera unavailable: ' + err.message;
+  }
+}
+
+function stopCamera() {
+  clearInterval(camTimer);
+  camTimer = null;
+  if (camStream) camStream.getTracks().forEach((t) => t.stop());
+  camStream = null;
+}
+
+function sendFrame() {
+  const v = $('preview');
+  if (camBusy || !camStream || !ws || ws.readyState !== WebSocket.OPEN || !v.videoWidth) return;
+  if (ws.bufferedAmount > 256 * 1024) {      // Wi-Fi can't keep up: skip frames, never queue them
+    framesDropped++;
+    return;
+  }
+  camBusy = true;
+  const w = Math.min(camCfg.width || 640, v.videoWidth);
+  const h = Math.round(w * v.videoHeight / v.videoWidth);
+  camCanvas.width = w;
+  camCanvas.height = h;
+  camCanvas.getContext('2d').drawImage(v, 0, 0, w, h);
+  camCanvas.toBlob(async (blob) => {
+    try {
+      if (blob && ws && ws.readyState === WebSocket.OPEN) {
+        const buf = await blob.arrayBuffer();
+        // A JSON header, then the JPEG: sent back to back, so nothing can come in between.
+        ws.send(JSON.stringify({ type: 'frame' }));
+        ws.send(buf);
+        framesSent++;
+        if (framesSent % 20 === 0) {
+          $('camStatus').textContent = 'Sending ' + (camCfg.fps || 4) + ' frames/s · ' +
+            Math.round(buf.byteLength / 1024) + ' KB each' + (framesDropped ? ' · ' + framesDropped + ' skipped' : '');
+        }
+      }
+    } finally {
+      camBusy = false;
+    }
+  }, 'image/jpeg', camCfg.quality || 0.7);
+}
+
+$('camToggle').addEventListener('click', () => {
+  camOn = !camOn;
+  $('camToggle').textContent = camOn ? 'Camera off' : 'Camera on';
+  if (camOn) startCamera(); else { stopCamera(); $('camStatus').textContent = 'Camera paused'; }
+});
+$('camFlip').addEventListener('click', () => {
+  camFacing = camFacing === 'environment' ? 'user' : 'environment';
+  if (camOn) startCamera();
+});
+// Safari stops the camera when the page is hidden; restart it when the page comes back.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && camOn && camCfg && camCfg.camera) {
+    const t = camStream && camStream.getVideoTracks()[0];
+    if (!t || t.readyState === 'ended') startCamera();
+  }
+});
 
 // ---------------------------------------------------------------- UI events
 $('orb').addEventListener('click', start);

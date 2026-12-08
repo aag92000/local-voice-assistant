@@ -243,6 +243,70 @@ class FrameSource:
             self._stop.wait(self.reconnect_s)       # camera unplugged or taken: retry
 
 
+class RemoteFrameSource:
+    """Camera frames that arrive from the iPad as JPEGs over the WebSocket.
+
+    Behaves like FrameSource for the vision thread: latest() returns the newest frame,
+    decoded on the vision thread (not the network thread). If the iPad disconnects or
+    Safari pauses the camera, frames simply stop, the view goes stale and the usual
+    "camera feed has stopped" handling applies.
+    """
+
+    is_file = False
+    MAX_JPEG_BYTES = 2_000_000
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._jpeg: Optional[bytes] = None
+        self._time = 0.0
+        self._seq = 0
+        self._decoded_seq = -1
+        self._good_seq = -1              # counts only frames that decoded: a corrupt one is not "new"
+        self._frame = None
+        self._frame_time = 0.0
+        self.ended = False
+        self.connected = False
+        self.frames_received = 0
+        self.frames_rejected = 0
+
+    def start(self) -> "RemoteFrameSource":
+        return self
+
+    def stop(self) -> None:
+        self.connected = False
+
+    def push(self, jpeg: bytes, frame_time: float) -> bool:
+        """Called by the server for each frame. Returns False if the frame was rejected."""
+        if not jpeg or len(jpeg) > self.MAX_JPEG_BYTES or jpeg[:2] != b"\xff\xd8":
+            self.frames_rejected += 1
+            return False
+        with self._lock:
+            self._jpeg, self._time = jpeg, frame_time
+            self._seq += 1
+            self.frames_received += 1
+            self.connected = True
+        return True
+
+    def disconnect(self) -> None:
+        self.connected = False
+
+    def latest(self):
+        with self._lock:
+            seq, jpeg, t = self._seq, self._jpeg, self._time
+        if jpeg is not None and seq != self._decoded_seq:
+            import cv2
+            import numpy as np
+
+            frame = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR)
+            self._decoded_seq = seq
+            if frame is None:
+                self.frames_rejected += 1
+            else:
+                self._frame, self._frame_time = frame, t
+                self._good_seq += 1
+        return self._good_seq, self._frame, self._frame_time
+
+
 # --------------------------------------------------------------------------- detector
 class YoloDetector:
     """Ultralytics YOLO with tracking, on the CPU unless told otherwise."""
@@ -269,10 +333,16 @@ class YoloDetector:
 
 
 def parse_source(value):
-    """'0' -> webcam 0; anything else is a video file path."""
+    """'0' -> webcam 0; 'ipad' -> the iPad camera; anything else is a video file path."""
     if isinstance(value, int):
         return value
+    if str(value).lower() == "ipad":
+        return "ipad"
     return int(value) if str(value).isdigit() else str(value)
+
+
+def is_ipad_source(value) -> bool:
+    return parse_source(value) == "ipad"
 
 
 def vision_context(watcher: "VisionWatcher") -> str:
@@ -285,6 +355,12 @@ def vision_context(watcher: "VisionWatcher") -> str:
 def start_vision(cfg: VisionConfig, wait_s: float = 6.0, verbose: bool = True) -> "VisionWatcher":
     """Open the camera (or video file), load YOLO and start watching."""
     detector = YoloDetector(cfg)
+    if is_ipad_source(cfg.source):
+        watcher = VisionWatcher(cfg, RemoteFrameSource(), detector, verbose=verbose).start()
+        if verbose:
+            print(f"[vision] {cfg.model} on {cfg.device}, imgsz {cfg.imgsz}: waiting for the iPad camera "
+                  f"(open the page on the iPad and allow camera access)")
+        return watcher
     watcher = VisionWatcher(cfg, FrameSource(parse_source(cfg.source)), detector, verbose=verbose).start()
     deadline = time.perf_counter() + wait_s
     while time.perf_counter() < deadline and watcher.snapshot() is None and not watcher.source.ended:
