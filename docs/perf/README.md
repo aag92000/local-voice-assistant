@@ -49,4 +49,10 @@ iPad camera (`--serve --watch --camera ipad`) and a set of spoken questions.
 | Date | Build | Change to speech | Queue + sentence | First word | Speech recognition | Whisper timeouts |
 |---|---|---|---|---|---|---|
 | 2026-12-08 | 0.1 (baseline) | 11.98 s | 6.22 s | 3.50 s | 6.92 s | 38% |
-| _next session_ | 0.2.0 | | | | | |
+| 2026-12-08 | 0.2.0+3d14ef4 (8 comments, 5 questions) | 11.18 s (mean 15.3 → 11.2 s, worst 27.8 → 15.9 s) | 4.33 s (worst 21.1 → 6.7 s) | 3.79 s | 5.15 s | 40% (2 of 5) |
+
+Notes on the 0.2.0 run:
+- Merging queued comments removed the backlog: the worst change-to-speech fell from 27.8 s to 15.9 s and the mean by 27%. The median moved only 7%, because the remaining time is mostly the model.
+- Text-to-speech start rose from 0.88 to 1.57 s (median). The sample is small (8) and spread out (0.6–1.9 s), so this needs a longer run before acting on it.
+- Speech recognition was 26% faster, but 2 of 5 questions still hit the 10 s timeout. At about 5 s, `base.en` is far slower than expected for short questions, which points to long or noisy recordings rather than model size. Utterance length isn't logged yet, so this can't be confirmed from the logs.
+- Model replies invented details that YOLO cannot see ("a second mouse" when one was detected; "standing in front of a door", and doors aren't a YOLO class). That is FMEA #29 occurring in practice.
