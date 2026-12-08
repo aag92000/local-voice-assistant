@@ -115,7 +115,11 @@ def handle_event(event: SceneEvent, scene: str, assistant, logger: VisionLatency
         printing = verbose and assistant.on_text is None
         if printing:
             print("Assistant: ", end="", flush=True)
-        reply = assistant.respond(prompt, timer)
+        from .grounding import GroundingCheck
+
+        # The comment may name what is in view now and anything that just left; counts must match.
+        check = GroundingCheck(counts=dict(event.after), also_allowed=set(event.before))
+        reply = assistant.respond(prompt, timer, check=check)
         if printing:
             print(reply or "(no reply)")
     row = logger.write(event, timer, fps)
@@ -172,4 +176,4 @@ def run_watch(cfg: Config, watcher: VisionWatcher, assistant, logger: VisionLate
 def commentary_llm_config(cfg: Config):
     """Same model as the assistant, with the narrator prompt and no conversation memory."""
     return dataclasses.replace(cfg.llm, system_prompt=cfg.vision.commentary_prompt,
-                               max_history_turns=0, num_predict=40)
+                               max_history_turns=0, num_predict=40, temperature=cfg.vision.llm_temperature)

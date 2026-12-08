@@ -62,6 +62,8 @@ class FallbackPhrases:
     stt_empty: str = "Sorry, I didn't catch that. Could you say it again?"
     llm_failed: str = "Sorry, I'm having trouble thinking right now."
     llm_stalled: str = "Sorry, I lost my train of thought there."
+    hallucinated: str = ("Sorry, the language model described things the camera didn't detect, "
+                         "so I've discarded that answer. Please try again.")
 
 
 @dataclass
@@ -82,6 +84,7 @@ class VisionConfig:
     imgsz: int = 480
     max_fps: float = 8
     busy_fps: float = 1
+    llm_temperature: float = 0             # for every answer or comment that uses the camera
     min_conf: float = 0.5
     ignore_classes: list = field(default_factory=list)
     debounce_s: float = 1.0
@@ -94,9 +97,13 @@ class VisionConfig:
     ipad_jpeg_quality: float = 0.7
     ipad_facing: str = "environment"
     commentary_prompt: str = (
-        "You narrate what a camera in the user's home sees. You are told what changed and what "
-        "is in view. Reply with one short, natural spoken sentence of at most 15 words, about the "
-        "change only. Never use markdown.")
+        "You narrate what a camera in the user's home sees, using only the object detector's results. "
+        "You are told what changed and the exact objects and counts in view. Rules: mention only "
+        "objects named in the message, with exactly the counts given; never mention anything else "
+        "(no doors, walls, windows, furniture or decor); never describe actions, poses, expressions "
+        "or clothing, because the detector cannot see them. Reply with one plain spoken sentence of "
+        "at most 15 words, about the change only. Never use markdown. "
+        "Example: 'What changed: 1 more cup (2 now)' -> 'Another cup has appeared; there are two now.'")
 
 
 @dataclass

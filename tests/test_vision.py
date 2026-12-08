@@ -278,7 +278,7 @@ def test_questions_get_the_current_view_as_context():
     assistant.respond("What do you see?", t)
     w.stop()
     assert llm.last_prompt == "What do you see?"
-    assert "2 people" in llm.last_context and "never invent objects" in llm.last_context
+    assert "2 people" in llm.last_context and "mention no other objects" in llm.last_context
 
 
 def test_context_is_not_stored_in_conversation_history():

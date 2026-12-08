@@ -409,9 +409,13 @@ def vision_context(watcher: "VisionWatcher", snap: Optional["SceneSnapshot"] = N
     """Per-turn context for questions asked while the camera is on."""
     scene = (describe_scene(snap, time.perf_counter(), watcher.cfg.stale_after_s) if snap is not None
              else watcher.describe())
-    return ("You are connected to a camera and can see the scene described below. Use it only when "
-            "the question is about what you can see, and never invent objects that are not listed. "
-            + scene)
+    return ("You are connected to a camera with an object detector. Use this only when the question is "
+            "about what you can see. Rules for any answer about the camera: you know ONLY the objects "
+            "and counts listed below; mention no other objects (no doors, walls, windows, furniture or "
+            "decor) and use exactly the counts given; the detector cannot see actions, poses, "
+            "expressions, clothing or what people are doing, so if asked, say you can see the person "
+            "but can't tell that. Example: Q: What is the person doing? A: I can see one person in the "
+            "centre, but I can't tell what they're doing. Detector results: " + scene)
 
 
 class VisionContext:
@@ -425,7 +429,16 @@ class VisionContext:
     def __call__(self) -> str:
         snap = self.watcher.snapshot()
         self.last_frame_time = snap.frame_time if snap is not None and snap.status == "ok" else None
+        fresh = (snap is not None and snap.status == "ok"
+                 and time.perf_counter() - snap.frame_time <= self.watcher.cfg.stale_after_s)
+        self.last_counts = dict(snap.counts) if fresh else {}
         return vision_context(self.watcher, snap)
+
+    def make_check(self):
+        """A grounding check for the answer, against the same detector results the model was given."""
+        from .grounding import GroundingCheck
+
+        return GroundingCheck(counts=dict(getattr(self, "last_counts", {}) or {}))
 
 
 def start_vision(cfg: VisionConfig, wait_s: float = 6.0, verbose: bool = True) -> "VisionWatcher":

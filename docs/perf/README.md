@@ -29,6 +29,16 @@ Model time to first word was second in both.
 | 3 | Whisper `base.en` instead of `small.en` | Speech recognition time and timeouts |
 | 4 | Comments capped at 40 tokens and asked for at most 15 words | Writing the first sentence; time spent speaking |
 
+## Changes in 0.3.0 (answer accuracy)
+
+Prompt rules, temperature 0 for camera answers, and a check on every sentence before it is spoken: one
+retry, then "please try again". The new `retry rate` and `blocked rate` rows in `compare_runs.py` show how
+often answers about the camera had to be corrected or were discarded. Earlier builds show 0% because they
+had no check, not because they invented nothing. The 0.2.0 logs contain at least two invented answers.
+
+A retry adds roughly one more model answer (about 3–4 s on the CPU) to that turn, so watch `total` alongside
+these rates.
+
 ## Comparing
 
 Every log row now carries a `build` label (version, commit and key settings), so runs never get mixed up.

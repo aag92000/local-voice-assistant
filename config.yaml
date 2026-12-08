@@ -51,6 +51,7 @@ fallback_phrases:
   stt_empty: "Sorry, I didn't catch that. Could you say it again?"
   llm_failed: "Sorry, I'm having trouble thinking right now. Please try again in a moment."
   llm_stalled: "Sorry, I lost my train of thought there."
+  hallucinated: "Sorry, the language model described things the camera didn't detect, so I've discarded that answer. Please try again."
 
 server:                       # Phase 4: iPad / browser front end  (python -m voice_assistant --serve)
   host: 0.0.0.0               # listen on all network interfaces so the iPad can connect
@@ -67,6 +68,7 @@ vision:                       # Phase 5: webcam -> object detection -> reasoning
   imgsz: 480                  # image size YOLO works at: 320 faster, 640 sees small objects better
   max_fps: 8                  # cap on detections per second, to leave CPU for Whisper and Ollama
   busy_fps: 1                 # while Whisper or the model is working, slow detection to this (0 = don't)
+  llm_temperature: 0          # temperature for every answer or comment that uses the camera (0 = no invention)
   min_conf: 0.5               # ignore detections below this confidence
   ignore_classes: []          # e.g. [chair, dining table] to stop furniture being reported
   debounce_s: 1.0             # a change must hold this long before it counts (stops flicker)

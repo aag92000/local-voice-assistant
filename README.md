@@ -194,6 +194,15 @@ The iPad's clock isn't the PC's clock, so the page estimates the offset between 
 
 Live JSON while `--serve` is running: `https://localhost:8443/metrics`.
 
+**Keeping answers to what the camera actually saw**
+
+The model only receives a list of detected objects, so anything else it mentions is invented. Three layers stop that:
+1. **Prompt rules:** for comments and camera questions, only the listed objects and counts may be mentioned; nothing YOLO can't detect (doors, walls, furniture); and no actions or poses, since the detector can't see them. A worked example shows how to say "I can't tell".
+2. **Temperature 0** (`vision.llm_temperature`) for every model call that involves the camera.
+3. **A check before anything is shown or spoken** (`grounding.py`): each sentence's object words must be detected COCO classes (synonyms such as "someone" → person are understood) in the right number. If not, the model is asked once more, told what it got wrong. If the retry also fails, the assistant says the language model described things the camera didn't detect and asks you to try again. Questions not about the camera, such as "should I take an umbrella?", aren't checked.
+
+Each retry or block is logged (`hallucination_retry`, `hallucination_blocked`), and `compare_runs.py` reports their rates per build.
+
 **Measuring improvements**
 
 Latency changes are tracked against a frozen baseline in [`docs/perf/`](docs/perf/README.md). Every log row records which build produced it, and `python scripts/compare_runs.py` shows each segment's median for every build against the baseline.

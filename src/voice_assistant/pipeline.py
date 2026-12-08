@@ -30,6 +30,14 @@ from .text_utils import SentenceSplitter
 _SENTINEL = object()
 
 
+class _Ungrounded(Exception):
+    """A sentence mentioned objects the camera did not detect."""
+
+    def __init__(self, problems):
+        super().__init__("; ".join(problems))
+        self.problems = problems
+
+
 class BusyFlag:
     """Set while speech recognition or the language model is working. On a CPU-only PC the
     camera detector watches it and slows down, so the answer gets the processor."""
@@ -116,11 +124,13 @@ class Assistant:
         return text
 
     # ------------------------------------------------------------- one turn
-    def respond(self, user_text: str, timer: TurnTimer) -> str:
+    def respond(self, user_text: str, timer: TurnTimer, check=None) -> str:
+        """Answer out loud. `check(sentence) -> problems` (see grounding.py), if given or provided
+        by the context provider, must pass for every sentence before it is shown or spoken."""
         with self.busy.hold():
-            return self._respond(user_text, timer)
+            return self._respond(user_text, timer, check)
 
-    def _respond(self, user_text: str, timer: TurnTimer) -> str:
+    def _respond(self, user_text: str, timer: TurnTimer, check=None) -> str:
         cfg, phrases = self.cfg.llm, self.cfg.fallback_phrases
         speech_q: "queue.Queue" = queue.Queue()
         audio_q: "queue.Queue" = queue.Queue()
@@ -129,7 +139,6 @@ class Assistant:
         tts_thread.start()
         play_thread.start()
 
-        cancel = threading.Event()
         context = None
         if self.context_provider is not None:
             try:
@@ -139,77 +148,114 @@ class Assistant:
             except Exception as exc:  # noqa: BLE001 - missing context must not block an answer
                 timer.event("context_error")
                 self._log(f"[context] unavailable: {exc}")
-        timer.mark("llm_request")
-        tokens_q = self.llm.stream(user_text, cancel, context) if context else self.llm.stream(user_text, cancel)
-        splitter = SentenceSplitter()
+        if check is None and context and hasattr(self.context_provider, "make_check"):
+            from .grounding import is_visual_question
+
+            if is_visual_question(user_text):          # only answers about the camera are checked
+                check = self.context_provider.make_check()
+
         reply_parts: list = []
+        spoken: set = set()
         sentences_sent = 0
-        got_first_token = False
         filler_spoken = False
+        prompt = user_text
+        attempts = 2 if check is not None else 1      # one retry when an answer is not grounded
 
         def send(sentence: str) -> None:
             nonlocal sentences_sent
+            if check is not None:
+                problems = check(sentence)
+                if problems:
+                    raise _Ungrounded(problems)    # nothing of this sentence is shown or spoken
+            if sentence in spoken:                 # already said before a retry
+                return
             if sentences_sent == 0:
                 timer.mark("first_sentence")
             self._show_text(sentence, timer)          # text first: it is ready before the audio
             speech_q.put(SpeechItem(sentence))
+            spoken.add(sentence)
             sentences_sent += 1
 
         try:
-            while True:
-                # Choose how long to wait for the next item, depending on where we are.
-                if not got_first_token:
-                    waited = time.perf_counter() - timer.get("llm_request")
-                    if not filler_spoken:
-                        wait = max(0.0, cfg.first_token_soft_timeout_s - waited)
-                    else:
-                        wait = max(0.0, cfg.first_token_hard_timeout_s - waited)
-                else:
-                    wait = cfg.inter_token_timeout_s
-
+            for attempt in range(attempts):
+                cancel = threading.Event()
+                timer.mark("llm_request")
+                started = time.perf_counter()
+                tokens_q = (self.llm.stream(prompt, cancel, context) if context
+                            else self.llm.stream(prompt, cancel))
+                splitter = SentenceSplitter()
+                parts: list = []
+                got_first_token = False
                 try:
-                    item = tokens_q.get(timeout=wait)
-                except queue.Empty:
-                    if not got_first_token and not filler_spoken:
-                        filler_spoken = True
-                        timer.event("filler_spoken")
-                        speech_q.put(SpeechItem(phrases.filler, is_filler=True))
-                        continue
-                    cancel.set()
-                    if not got_first_token:
-                        timer.event("llm_timeout")
-                        speech_q.put(SpeechItem(phrases.llm_failed, is_filler=True))
-                    else:
-                        timer.event("llm_stalled")
-                        for s in splitter.flush():
-                            send(s)
-                        speech_q.put(SpeechItem(phrases.llm_stalled, is_filler=True))
-                    break
+                    while True:
+                        # Choose how long to wait for the next item, depending on where we are.
+                        if not got_first_token:
+                            waited = time.perf_counter() - started
+                            if not filler_spoken:
+                                wait = max(0.0, cfg.first_token_soft_timeout_s - waited)
+                            else:
+                                wait = max(0.0, cfg.first_token_hard_timeout_s - waited)
+                        else:
+                            wait = cfg.inter_token_timeout_s
 
-                if isinstance(item, Token):
-                    if not got_first_token:
-                        got_first_token = True
-                        timer.mark("llm_first_token")
-                    reply_parts.append(item.text)
-                    for s in splitter.feed(item.text):
-                        send(s)
-                elif isinstance(item, Done):
-                    timer.mark("llm_done")
-                    timer.llm_tokens = item.eval_count
-                    timer.llm_eval_s = item.eval_duration_s
-                    for s in splitter.flush():
-                        send(s)
-                    break
-                elif isinstance(item, Failed):
-                    timer.event("llm_error")
-                    self._log(f"[llm] error: {item.error}")
-                    for s in splitter.flush():
-                        send(s)
-                    speech_q.put(SpeechItem(phrases.llm_failed if not reply_parts else phrases.llm_stalled,
-                                            is_filler=True))
-                    break
+                        try:
+                            item = tokens_q.get(timeout=wait)
+                        except queue.Empty:
+                            if not got_first_token and not filler_spoken:
+                                filler_spoken = True
+                                timer.event("filler_spoken")
+                                speech_q.put(SpeechItem(phrases.filler, is_filler=True))
+                                continue
+                            cancel.set()
+                            if not got_first_token:
+                                timer.event("llm_timeout")
+                                speech_q.put(SpeechItem(phrases.llm_failed, is_filler=True))
+                            else:
+                                timer.event("llm_stalled")
+                                for s in splitter.flush():
+                                    send(s)
+                                speech_q.put(SpeechItem(phrases.llm_stalled, is_filler=True))
+                            break
+
+                        if isinstance(item, Token):
+                            if not got_first_token:
+                                got_first_token = True
+                                timer.mark("llm_first_token")
+                            parts.append(item.text)
+                            for s in splitter.feed(item.text):
+                                send(s)
+                        elif isinstance(item, Done):
+                            timer.mark("llm_done", overwrite=True)
+                            timer.llm_tokens = item.eval_count
+                            timer.llm_eval_s = item.eval_duration_s
+                            for s in splitter.flush():
+                                send(s)
+                            break
+                        elif isinstance(item, Failed):
+                            timer.event("llm_error")
+                            self._log(f"[llm] error: {item.error}")
+                            for s in splitter.flush():
+                                send(s)
+                            speech_q.put(SpeechItem(phrases.llm_failed if not parts else phrases.llm_stalled,
+                                                    is_filler=True))
+                            break
+                    reply_parts = parts
+                    break                                     # finished (or failed) without inventing
+                except _Ungrounded as ungrounded:
+                    cancel.set()
+                    problems = "; ".join(ungrounded.problems)
+                    if attempt + 1 < attempts:
+                        timer.event("hallucination_retry")
+                        self._log(f"[grounding] answer mentioned {problems}; asking again")
+                        prompt = (f"{user_text}\n\n(Your previous answer mentioned {problems}. The camera "
+                                  f"detected only: {check.allowed_text()}. Answer again using only those "
+                                  f"objects and counts, and say you can't tell if the question needs more.)")
+                    else:
+                        timer.event("hallucination_blocked")
+                        self._log(f"[grounding] answer still mentioned {problems}; discarded")
+                        speech_q.put(SpeechItem(phrases.hallucinated, is_filler=True))
+                        reply_parts = []
         except KeyboardInterrupt:
-            cancel.set()
             self.speaker.stop()
             raise
         finally:

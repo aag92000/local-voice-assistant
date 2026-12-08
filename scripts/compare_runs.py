@@ -18,6 +18,9 @@ Camera comment segments (vision_latency*.csv, change events only):
 Voice segments (latency*.csv):
     stt, first_word (LLM time to first token), total (end of speech -> first audio),
     stt_timeout_rate (share of turns where Whisper hit its timeout)
+Both: retry_rate (an answer mentioned undetected objects and was asked again) and
+    blocked_rate (it did so twice and the "please try again" message was spoken).
+    Logs from before the grounding check (pre-0.3) have no such events.
 """
 from __future__ import annotations
 
@@ -58,6 +61,7 @@ def camera_segments(v: pd.DataFrame) -> pd.DataFrame:
         "total": v["e2e_ms"],
         "frame_to_yolo": v.get("frame_to_yolo_ms"),
         "yolo": v["detect_ms"],
+        "events": v["events"].fillna("") if "events" in v else "",
     })
     out["queue_and_sentence"] = out["total"] - out["debounce"] - out["first_word"] - out["speech_start"]
     return out.dropna(subset=["total"])
@@ -72,6 +76,7 @@ def voice_segments(t: pd.DataFrame) -> pd.DataFrame:
         "first_word": t["llm_ttft_ms"],
         "total": t["e2e_ms"],
         "stt_timeout": t["events"].fillna("").str.contains("stt_timeout"),
+        "events": t["events"].fillna(""),
     })
 
 
@@ -86,6 +91,10 @@ def summarise(seg: pd.DataFrame, cols) -> dict:
                           "p95_s": round(s.quantile(0.95) / 1000, 2)}
         if "stt_timeout" in g:
             row["stt_timeout_rate"] = round(float(g["stt_timeout"].mean()), 3)
+        if "events" in g:
+            ev = g["events"].astype(str)
+            row["retry_rate"] = round(float(ev.str.contains("hallucination_retry").mean()), 3)
+            row["blocked_rate"] = round(float(ev.str.contains("hallucination_blocked").mean()), 3)
         out[build] = row
     return out
 
@@ -120,10 +129,11 @@ def print_comparison(current: dict, baseline: dict | None) -> None:
         names = list(builds)
         header = f"{'segment':<20}" + ("baseline".rjust(14) if base else "") + "".join(n[:40].rjust(42) for n in names)
         print(header)
-        for c in cols + (["stt_timeout_rate"] if kind == "voice" else []):
-            if c == "stt_timeout_rate":
+        rates = (["stt_timeout_rate"] if kind == "voice" else []) + ["retry_rate", "blocked_rate"]
+        for c in cols + rates:
+            if c in rates:
                 b = base.get(c) if base else None
-                line = f"{'stt timeout rate':<20}" + (f"{b:.0%}".rjust(14) if base else "")
+                line = f"{c.replace('_', ' '):<20}" + ((f"{b:.0%}" if b is not None else "–").rjust(14) if base else "")
                 for n in names:
                     v = builds[n].get(c)
                     line += ("–" if v is None else f"{v:.0%}").rjust(42)
