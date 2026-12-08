@@ -132,8 +132,9 @@ class GroundingCheck:
                 found.append(f"'{m.word}' (the camera cannot detect that)")
             elif m.cls not in allowed:
                 found.append(f"'{m.word}' (no {m.cls} was detected)")
-            elif m.count is not None and m.cls in self.counts and m.count != self.counts[m.cls]:
-                found.append(f"'{m.phrase}' (the camera sees {self.counts[m.cls]} {m.cls})")
+            elif m.count is not None and m.count != self.counts.get(m.cls, 0):
+                # Also catches "there is one cell phone now" when the phone has just gone (0 now).
+                found.append(f"'{m.phrase}' (the camera sees {self.counts.get(m.cls, 0)} {m.cls})")
         return list(dict.fromkeys(found))
 
     def __call__(self, sentence: str) -> List[str]:

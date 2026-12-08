@@ -39,6 +39,13 @@ had no check, not because they invented nothing. The 0.2.0 logs contain at least
 A retry adds roughly one more model answer (about 3–4 s on the CPU) to that turn, so watch `total` alongside
 these rates.
 
+## Changes in 0.3.1 (flicker)
+
+A still cell phone was announced as gone and back every 10-20 s (19:14-19:22 log). Now there's confidence
+hysteresis per tracked object, a 4 s absence hold, and no comment when a change reverses the previous one
+within 30 s. Expect far fewer comments per session. "Gone" comments arrive about 4 s later by design, so
+`total` for those events rises. Suppressed flickers are counted as `flicker_suppressed` in /metrics.
+
 ## Comparing
 
 Every log row now carries a `build` label (version, commit and key settings), so runs never get mixed up.

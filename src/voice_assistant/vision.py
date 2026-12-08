@@ -61,7 +61,11 @@ class SceneEvent:
         parts = []
         for name in sorted(set(self.before) | set(self.after)):
             b, a = self.before.get(name, 0), self.after.get(name, 0)
-            if a > b:
+            if b == 0 and a > 0:
+                parts.append(f"{a} {plural(name, a)} appeared ({a} now)")
+            elif a == 0 and b > 0:
+                parts.append(f"{b} {plural(name, b)} no longer in view (0 now)")
+            elif a > b:
                 parts.append(f"{a - b} more {plural(name, a - b)} ({a} now)")
             elif a < b:
                 parts.append(f"{b - a} fewer {plural(name, b - a)} ({a} now)")
@@ -134,12 +138,22 @@ def size_of(box, width: int, height: int) -> str:
 
 
 def summarise(detections: Sequence[Detection], width: int, height: int, frame_time: float,
-              infer_ms: float, min_conf: float = 0.5, ignore: Sequence[str] = ()) -> SceneSnapshot:
-    """Turn raw detections into counts plus a light description of each object."""
+              infer_ms: float, min_conf: float = 0.5, ignore: Sequence[str] = (),
+              keep_conf: Optional[float] = None, present_ids: Optional[set] = None) -> SceneSnapshot:
+    """Turn raw detections into counts plus a light description of each object.
+
+    Confidence hysteresis: a new object must reach `min_conf` to be counted, but an object that
+    was already counted (same tracking ID) stays counted down to `keep_conf`. Without this, an
+    object whose confidence hovers around one threshold blinks in and out of the scene."""
     counts: Dict[str, int] = {}
     objects: List[dict] = []
+    keep = min_conf if keep_conf is None else min(keep_conf, min_conf)
+    present_ids = present_ids or set()
     for d in detections:
-        if d.conf < min_conf or d.name in ignore:
+        if d.name in ignore:
+            continue
+        already_counted = d.track_id is not None and d.track_id in present_ids
+        if d.conf < (keep if already_counted else min_conf):
             continue
         counts[d.name] = counts.get(d.name, 0) + 1
         objects.append({"name": d.name, "id": d.track_id,
@@ -166,17 +180,52 @@ def describe_scene(snap: Optional[SceneSnapshot], now: float, stale_after_s: flo
 
 
 # --------------------------------------------------------------------------- change detection
-class ChangeDetector:
-    """Reports a change only when it has held for `debounce_s` (stops flicker),
-    and no more often than every `min_interval_s` (stops chatter)."""
+class AbsenceHold:
+    """An object counts as gone only after it has been missing for `hold_s`.
 
-    def __init__(self, debounce_s: float = 1.0, min_interval_s: float = 8.0):
+    The smoothed count of each class is its highest count in the last `hold_s` seconds, so a
+    detection that drops out for a few frames (motion blur, a hand passing, auto-exposure) does
+    not register as "the phone has gone". New objects still appear straight away; the change
+    detector's debounce decides when they count."""
+
+    def __init__(self, hold_s: float = 4.0):
+        self.hold_s = hold_s
+        self._history: "collections.deque" = collections.deque()   # (t, counts, objects)
+
+    def update(self, snap: "SceneSnapshot") -> "SceneSnapshot":
+        if self.hold_s <= 0:
+            return snap
+        t = snap.frame_time
+        self._history.append((t, dict(snap.counts), list(snap.objects)))
+        while self._history and t - self._history[0][0] > self.hold_s:
+            self._history.popleft()
+        counts: Dict[str, int] = {}
+        best: Dict[str, List[dict]] = {}
+        for _, c, objs in self._history:        # oldest to newest: newest wins ties (fresh positions)
+            for name, n in c.items():
+                if n >= counts.get(name, 0):
+                    counts[name] = n
+                    best[name] = [o for o in objs if o["name"] == name]
+        objects = [o for name in sorted(best) for o in best[name]]
+        return SceneSnapshot(counts=counts, objects=objects, frame_time=snap.frame_time,
+                             infer_ms=snap.infer_ms, status=snap.status)
+
+
+class ChangeDetector:
+    """Reports a change only when it has held for `debounce_s` (stops flicker), no more often
+    than every `min_interval_s` (stops chatter), and not when it simply reverses the previous
+    change within `repeat_window_s` (A -> B -> A: an object blinking in and out)."""
+
+    def __init__(self, debounce_s: float = 1.0, min_interval_s: float = 8.0, repeat_window_s: float = 30.0):
         self.debounce_s = debounce_s
         self.min_interval_s = min_interval_s
+        self.repeat_window_s = repeat_window_s
         self.stable: Optional[Dict[str, int]] = None
         self._candidate: Optional[Dict[str, int]] = None
         self._candidate_since = 0.0
         self._last_event = -1e9
+        self._last_change: Optional[tuple] = None     # (before, after, t) of the last change, spoken or not
+        self.suppressed = 0
 
     def update(self, counts: Dict[str, int], t: float, infer_ms: float = 0.0) -> Optional[SceneEvent]:
         if self.stable is None:                     # first picture: becomes the baseline silently
@@ -191,11 +240,16 @@ class ChangeDetector:
             return None
         if t - self._candidate_since < self.debounce_s or t - self._last_event < self.min_interval_s:
             return None
-        event = SceneEvent("change", self.stable, dict(counts), self._candidate_since, t, infer_ms)
-        self.stable = dict(counts)
+        before, after, first_seen = self.stable, dict(counts), self._candidate_since
+        self.stable = after
         self._candidate = None
+        last = self._last_change
+        self._last_change = (before, after, t)
+        if last is not None and after == last[0] and t - last[2] < self.repeat_window_s:
+            self.suppressed += 1                       # it just went back: flicker, not news
+            return None
         self._last_event = t
-        return event
+        return SceneEvent("change", before, after, first_seen, t, infer_ms)
 
 
 # --------------------------------------------------------------------------- camera
@@ -379,8 +433,10 @@ class YoloDetector:
                            verbose=False)
 
     def detect(self, frame) -> List[Detection]:
+        # Ask for detections down to keep_conf: objects already being tracked stay counted
+        # until they drop below it (summarise applies min_conf to new ones).
         result = self.model.track(frame, persist=True, verbose=False, imgsz=self.cfg.imgsz,
-                                  conf=self.cfg.min_conf, device=self.cfg.device)[0]
+                                  conf=min(self.cfg.min_conf, self.cfg.keep_conf), device=self.cfg.device)[0]
         if self.cfg.show_window:
             self.annotated = result.plot()
         boxes = result.boxes
@@ -485,7 +541,9 @@ class VisionWatcher:
         self.detector = detector
         self.verbose = verbose
         self.events: "queue.Queue[SceneEvent]" = queue.Queue()
-        self.changes = ChangeDetector(cfg.debounce_s, cfg.min_event_interval_s)
+        self.changes = ChangeDetector(cfg.debounce_s, cfg.min_event_interval_s, cfg.repeat_window_s)
+        self.hold = AbsenceHold(cfg.absence_hold_s)
+        self._present_ids: set = set()
         self._lock = threading.Lock()
         self._snapshot: Optional[SceneSnapshot] = None
         self.fps = 0.0
@@ -526,6 +584,7 @@ class VisionWatcher:
             timings = list(self.timings)
             snap = self._snapshot
         out: dict = {"frames_processed": self.frames_processed, "errors": self.errors,
+                     "flicker_suppressed": self.changes.suppressed,
                      "slowed_for_answer": self.throttled,
                      "camera": "waiting" if snap is None else ("lost" if self._camera_ok is False else "ok")}
         src = self.source
@@ -588,7 +647,10 @@ class VisionWatcher:
                     print(f"[vision] detection failed on a frame: {exc!r}")
                 continue
             h, w = frame.shape[:2]
-            snap = summarise(dets, w, h, frame_time, infer_ms, self.cfg.min_conf, self.cfg.ignore_classes)
+            raw = summarise(dets, w, h, frame_time, infer_ms, self.cfg.min_conf, self.cfg.ignore_classes,
+                            keep_conf=self.cfg.keep_conf, present_ids=self._present_ids)
+            self._present_ids = {o["id"] for o in raw.objects if o["id"] is not None}
+            snap = self.hold.update(raw)
             timing = FrameTiming(captured=frame_time, arrived=arrival, yolo_start=t0, yolo_end=t1,
                                  decode_ms=decode_ms)
             with self._lock:

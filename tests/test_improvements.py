@@ -54,7 +54,7 @@ def test_ipad_session_merges_comments_that_queue_up(tmp_path):
                 ws.send_text(json.dumps({"type": "ended", "seq": m["seq"]}))
             if m["type"] == "commentary" and len(comments) == 2:
                 break
-    assert comments == ["1 more cup (1 now)", "1 more book (1 now); 2 more cups (3 now)"]
+    assert comments == ["1 cup appeared (1 now)", "1 book appeared (1 now); 2 more cups (3 now)"]
     assert held is not None
     rows = list(csv.DictReader((tmp_path / "v.csv").open(encoding="utf-8")))
     assert len(rows) == 2 and "coalesced_2" in rows[1]["events"]
@@ -114,7 +114,7 @@ def test_new_defaults():
 # ------------------------------------------------------------------ tracking and comparison
 def test_build_label_is_logged(tmp_path):
     label = build_label(load_config(ROOT / "config.yaml"))
-    assert label.startswith("0.3.0") and "stt=base.en" in label
+    assert label.startswith("0.3.1") and "stt=base.en" in label
     LatencyLogger(tmp_path / "l.csv", "s", "l", "t", build=label).write(TurnTimer(turn=1))
     VisionLatencyLogger(str(tmp_path / "v.csv"), "m", 480, build=label).write(
         SceneEvent("camera_lost", {}, {}, 0, 0), TurnTimer(turn=1), 0)

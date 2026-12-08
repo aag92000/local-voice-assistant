@@ -217,7 +217,7 @@ This measures inference time at each image size. On a 2-core cloud CPU, YOLO26n 
 
 **How it stays sensible**
 - **The camera never lags.** A separate thread keeps only the newest frame, so a slow detector never works through a backlog and describes the room as it was seconds ago.
-- **No flicker, no chatter.** A change must hold for 1 s before it counts, and comments are at most one per 8 s. Changes that queue up while it is speaking are merged into one comment.
+- **No flicker, no chatter.** An object being tracked stays counted while its confidence dips (it must reach 0.5 to be counted, but stays down to 0.3). It counts as gone only after 4 s out of sight. A change must hold for 1 s, comments come at most once every 8 s, and a change that simply reverses the previous one within 30 s (an object blinking out and back) isn't spoken. Changes that queue up while it's speaking are merged into one comment.
 - **It cannot describe a view it doesn't have.** If the newest frame is older than 2 s, the model is told the camera is unavailable. It is also told never to invent objects that aren't in the list.
 - **The camera view is not remembered.** It is given to the model fresh for each question and never stored in the conversation history, so old views can't contradict the current one.
 

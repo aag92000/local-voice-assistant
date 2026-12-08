@@ -239,7 +239,7 @@ def test_queued_changes_are_coalesced(tmp_path):
     w.events.put(SceneEvent("change", {}, {"person": 1}, 1.0, 1.1))
     w.events.put(SceneEvent("change", {"person": 1}, {"person": 2}, 2.0, 2.1))
     run_watch(cfg, w, assistant, VisionLatencyLogger(tmp_path / "v.csv", "fake", 480), max_events=1)
-    assert "2 more people (2 now)" in llm.last_prompt          # one comment covering both changes
+    assert "2 people appeared (2 now)" in llm.last_prompt          # one comment covering both changes
 
 
 def test_camera_lost_is_announced_without_the_llm(tmp_path):

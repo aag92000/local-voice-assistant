@@ -86,6 +86,9 @@ class VisionConfig:
     busy_fps: float = 1
     llm_temperature: float = 0             # for every answer or comment that uses the camera
     min_conf: float = 0.5
+    keep_conf: float = 0.3
+    absence_hold_s: float = 4.0
+    repeat_window_s: float = 30.0
     ignore_classes: list = field(default_factory=list)
     debounce_s: float = 1.0
     min_event_interval_s: float = 8
