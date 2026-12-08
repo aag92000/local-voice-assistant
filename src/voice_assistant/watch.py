@@ -20,7 +20,6 @@ logs/vision_latency.csv:
 """
 from __future__ import annotations
 
-import csv
 import dataclasses
 import queue
 import time
@@ -29,7 +28,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .config import Config
-from .latency import TurnTimer
+from .latency import CsvLog, TurnTimer
 from .vision import SceneEvent, VisionWatcher
 
 VISION_COLUMNS = ["timestamp", "event", "model", "imgsz", "detect_fps", "uplink_ms", "wait_ms",
@@ -44,17 +43,12 @@ def _ms(a, b):
 
 class VisionLatencyLogger:
     def __init__(self, path: str, model: str, imgsz: int):
-        self.path = Path(path)
-        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.log = CsvLog(path, VISION_COLUMNS)
         self.meta = {"model": model, "imgsz": imgsz}
-        if self.path.exists():
-            with self.path.open(newline="", encoding="utf-8") as fh:
-                if next(csv.reader(fh), None) != VISION_COLUMNS:
-                    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-                    self.path.rename(self.path.with_name(f"{self.path.stem}_old_{stamp}{self.path.suffix}"))
-        if not self.path.exists():
-            with self.path.open("w", newline="", encoding="utf-8") as fh:
-                csv.writer(fh).writerow(VISION_COLUMNS)
+
+    @property
+    def path(self) -> Path:
+        return self.log.path
 
     def write(self, event: SceneEvent, timer: TurnTimer, fps: float) -> dict:
         m = timer.get
@@ -78,8 +72,7 @@ class VisionLatencyLogger:
             "change": event.describe(),
             "reply": timer.reply,
         }
-        with self.path.open("a", newline="", encoding="utf-8") as fh:
-            csv.DictWriter(fh, fieldnames=VISION_COLUMNS).writerow(row)
+        self.log.append(row)
         return row
 
 

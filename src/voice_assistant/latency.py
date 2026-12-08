@@ -161,23 +161,70 @@ def console_text_printer(prefix: str = "Assistant: "):
     return on_text
 
 
+class CsvLog:
+    """A CSV log file that can never stop the assistant.
+
+    Windows locks a file while another program (typically Excel) has it open, so renaming or
+    appending can fail. Instead of crashing, the log moves to a new file next to the original,
+    say so once on the console, and carries on: no row is lost.
+    """
+
+    def __init__(self, path: str | Path, columns: list):
+        self.columns = columns
+        self.requested = Path(path)
+        self.requested.parent.mkdir(parents=True, exist_ok=True)
+        self.path = self._prepare(self.requested)
+
+    def _alternative(self, reason: Exception) -> Path:
+        stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        alt = self.requested.with_name(f"{self.requested.stem}_{stamp}{self.requested.suffix}")
+        print(f"[log] {self.requested} is locked ({reason.__class__.__name__}), probably open in Excel or "
+              f"another running copy of the assistant. Logging to {alt} instead. Close the file to use "
+              f"the usual name next time.")
+        self._write_header(alt)
+        return alt
+
+    def _write_header(self, path: Path) -> None:
+        if not path.exists():
+            with path.open("w", newline="", encoding="utf-8") as fh:
+                csv.writer(fh).writerow(self.columns)
+
+    def _prepare(self, path: Path) -> Path:
+        try:
+            if path.exists():
+                with path.open(newline="", encoding="utf-8") as fh:
+                    header = next(csv.reader(fh), None)
+                if header == self.columns:
+                    return path
+                # Columns changed in a newer version: keep the old log rather than corrupt it.
+                stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+                path.rename(path.with_name(f"{path.stem}_old_{stamp}{path.suffix}"))
+            self._write_header(path)
+            return path
+        except OSError as exc:
+            return self._alternative(exc)
+
+    def append(self, row: dict) -> None:
+        try:
+            with self.path.open("a", newline="", encoding="utf-8") as fh:
+                csv.DictWriter(fh, fieldnames=self.columns).writerow(row)
+        except OSError as exc:
+            if self.path != self.requested:      # already on the fallback file: give up quietly
+                return
+            self.path = self._alternative(exc)   # file was opened in Excel while we were running
+            self.append(row)
+
+
 class LatencyLogger:
     """Appends one row per turn to a CSV file."""
 
     def __init__(self, path: str | Path, stt_model: str, llm_model: str, tts_engine: str):
-        self.path = Path(path)
-        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.log = CsvLog(path, CSV_COLUMNS)
         self.meta = {"stt_model": stt_model, "llm_model": llm_model, "tts_engine": tts_engine}
-        if self.path.exists():
-            with self.path.open(newline="", encoding="utf-8") as fh:
-                header = next(csv.reader(fh), None)
-            if header != CSV_COLUMNS:
-                # Columns changed in a newer version: keep the old log rather than corrupt it.
-                stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-                self.path.rename(self.path.with_name(f"{self.path.stem}_old_{stamp}{self.path.suffix}"))
-        if not self.path.exists():
-            with self.path.open("w", newline="", encoding="utf-8") as fh:
-                csv.writer(fh).writerow(CSV_COLUMNS)
+
+    @property
+    def path(self) -> Path:
+        return self.log.path
 
     def write(self, timer: TurnTimer) -> None:
         row = {
@@ -190,5 +237,4 @@ class LatencyLogger:
             "transcript": timer.transcript,
             "reply": timer.reply,
         }
-        with self.path.open("a", newline="", encoding="utf-8") as fh:
-            csv.DictWriter(fh, fieldnames=CSV_COLUMNS).writerow(row)
+        self.log.append(row)
