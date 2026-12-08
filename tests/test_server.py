@@ -90,7 +90,10 @@ def test_typed_question_round_trip(tmp_path):
         ws.send_text(json.dumps({"type": "text", "text": "hello"}))
         msgs = run_turn(ws)
     audio = [m for m in msgs if m["type"] == "audio"]
-    assert [a["text"] for a in audio] == ["Bristol is lovely today.", "Shall I tell you more?"]
+    chunks = [m for m in msgs if m["type"] == "text_chunk"]
+    assert [c["text"] for c in chunks] == ["Bristol is lovely today.", "Shall I tell you more?"]
+    assert [c["seq"] for c in chunks] == [0, 1] and {"type": "text_end", "id": chunks[0]["id"]} in msgs
+    assert len(audio) == 2 and all(a["text"] == "" for a in audio)    # answer text is not sent twice
     turn = next(m for m in msgs if m["type"] == "turn")
     assert turn["reply"] == "Bristol is lovely today. Shall I tell you more?"
     assert turn["latency"]["e2e_answer_ms"] is not None
@@ -120,7 +123,8 @@ def test_rtt_is_recorded(tmp_path):
     with client.websocket_connect("/ws") as ws:
         hello(ws)
         ws.send_text(json.dumps({"type": "ping", "t": 123.0}))
-        assert json.loads(ws.receive_text()) == {"type": "pong", "t": 123.0}
+        pong = json.loads(ws.receive_text())
+        assert pong["type"] == "pong" and pong["t"] == 123.0 and pong["s"] > 0
         ws.send_text(json.dumps({"type": "rtt", "ms": 42.5}))
         ws.send_text(json.dumps({"type": "text", "text": "hi"}))
         turn = next(m for m in run_turn(ws) if m["type"] == "turn")

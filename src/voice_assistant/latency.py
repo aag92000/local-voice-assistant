@@ -7,6 +7,15 @@ The numbers that matter:
   tts_ttfa_ms      first sentence ready    -> its audio is ready to play
   e2e_ms           end of speech detected -> first audio starts playing  (what the user feels)
   e2e_answer_ms    end of speech detected -> first audio of the real answer (differs if a filler was spoken)
+
+With the camera on (Phase 5):
+  context_age_ms             how old the camera picture was when it was given to the model
+  context_to_first_token_ms  camera context ready -> model's first token
+  context_to_reply_ms        camera context ready -> model's complete reply
+Text on screen:
+  text_display_ms   first sentence ready -> shown on screen (console, or the web page's own clock)
+  reply_display_ms  model finished -> complete reply shown on screen
+  e2e_text_ms       end of speech detected -> first words of the answer on screen
 """
 from __future__ import annotations
 
@@ -21,6 +30,7 @@ from typing import Dict, Optional
 MARKS = (
     "speech_end",        # VAD decided the user stopped speaking (or replay/text input arrived)
     "stt_done",          # transcript available
+    "context_ready",     # extra context (the camera view) built for this request
     "llm_request",       # request sent to Ollama
     "llm_first_token",   # first token streamed back
     "first_sentence",    # first sentence handed to TTS
@@ -28,6 +38,8 @@ MARKS = (
     "playback_start",    # first audio (filler or answer) sent to the speaker
     "answer_playback",   # first audio of the actual answer sent to the speaker
     "llm_done",          # final token received
+    "text_shown",        # first sentence of the answer displayed on screen
+    "reply_shown",       # complete answer displayed on screen
     "turn_end",          # all audio finished playing
 )
 
@@ -35,6 +47,8 @@ CSV_COLUMNS = [
     "timestamp", "turn", "mode", "stt_model", "llm_model", "tts_engine",
     "stt_ms", "llm_ttft_ms", "first_sentence_ms", "tts_ttfa_ms", "e2e_ms", "e2e_answer_ms",
     "llm_total_ms", "turn_total_ms", "llm_tokens", "llm_tokens_per_s", "net_rtt_ms",
+    "context_age_ms", "context_to_first_token_ms", "context_to_reply_ms",
+    "text_display_ms", "reply_display_ms", "e2e_text_ms",
     "events", "transcript", "reply",
 ]
 
@@ -56,6 +70,7 @@ class TurnTimer:
     llm_tokens: Optional[int] = None
     llm_eval_s: Optional[float] = None
     net_rtt_ms: Optional[float] = None    # iPad client only: last measured WebSocket round trip
+    context_frame_time: Optional[float] = None   # capture time of the camera picture used as context
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     def mark(self, name: str, when: Optional[float] = None, overwrite: bool = False) -> None:
@@ -89,6 +104,12 @@ class TurnTimer:
             "llm_tokens": self.llm_tokens,
             "llm_tokens_per_s": tps,
             "net_rtt_ms": None if self.net_rtt_ms is None else round(self.net_rtt_ms, 1),
+            "context_age_ms": _ms(self.context_frame_time, m("context_ready")),
+            "context_to_first_token_ms": _ms(m("context_ready"), m("llm_first_token")),
+            "context_to_reply_ms": _ms(m("context_ready"), m("llm_done")),
+            "text_display_ms": _ms(m("first_sentence"), m("text_shown")),
+            "reply_display_ms": _ms(m("llm_done"), m("reply_shown")),
+            "e2e_text_ms": _ms(m("speech_end"), m("text_shown")),
         }
 
     def pretty(self) -> str:
@@ -107,9 +128,37 @@ class TurnTimer:
             line += f" | {s['llm_tokens_per_s']} tok/s"
         if s["net_rtt_ms"] is not None:
             line += f" | network RTT {s['net_rtt_ms']:.0f} ms"
+        if s["context_to_first_token_ms"] is not None:
+            age = f"view {s['context_age_ms']:.0f} ms old, " if s["context_age_ms"] is not None else ""
+            line += (f"\n         camera: {age}context -> first token {s['context_to_first_token_ms']:.0f} ms"
+                     + (f", -> full reply {s['context_to_reply_ms']:.0f} ms"
+                        if s["context_to_reply_ms"] is not None else ""))
+        if s["text_display_ms"] is not None:
+            line += (f"\n         screen: first words shown {s['text_display_ms']:.0f} ms after ready"
+                     + (f", full reply {s['reply_display_ms']:.0f} ms after the model finished"
+                        if s["reply_display_ms"] is not None else "")
+                     + (f" (question to first words {s['e2e_text_ms']:.0f} ms)" if s["e2e_text_ms"] else ""))
         if self.events:
             line += f" | events: {','.join(self.events)}"
         return line
+
+
+def console_text_printer(prefix: str = "Assistant: "):
+    """An Assistant.on_text hook for the console: prints each sentence the moment it is ready
+    and records when the first words and the full reply appeared on screen."""
+
+    def on_text(sentence: Optional[str], timer: "TurnTimer") -> None:
+        if sentence is None:
+            print(flush=True)
+            timer.mark("reply_shown")
+            return
+        if timer.get("text_shown") is None:
+            print(prefix + sentence, end="", flush=True)
+            timer.mark("text_shown")
+        else:
+            print(" " + sentence, end="", flush=True)
+
+    return on_text
 
 
 class LatencyLogger:

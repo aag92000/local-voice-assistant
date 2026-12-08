@@ -19,7 +19,7 @@ from pathlib import Path
 
 from . import __version__
 from .config import load_config
-from .latency import LatencyLogger, TurnTimer
+from .latency import LatencyLogger, TurnTimer, console_text_printer
 
 EXIT_WORDS = {"goodbye", "good bye", "bye", "exit", "quit", "stop listening"}
 
@@ -129,10 +129,11 @@ def main(argv=None) -> int:
     tts, tts_fallback = build_tts(cfg.tts)
     speaker = Speaker(cfg.audio, mute=args.mute)
     assistant = Assistant(cfg, stt, llm, tts, tts_fallback, speaker)
+    assistant.on_text = console_text_printer()
     if watcher is not None:
-        from .vision import vision_context
+        from .vision import VisionContext
 
-        assistant.context_provider = lambda: vision_context(watcher)
+        assistant.context_provider = VisionContext(watcher)
     logger = LatencyLogger(cfg.logging.latency_csv, cfg.stt.model if stt else "-", cfg.llm.model, tts.name)
 
     mode = "text" if args.text else "replay" if args.replay else "live"
@@ -158,9 +159,9 @@ def main(argv=None) -> int:
         if _is_exit(text):
             assistant.say("Goodbye.")
             return False
-        print("Assistant: ", end="", flush=True)
         reply = assistant.respond(text, timer)
-        print(reply or "(no reply)")
+        if not reply:
+            print("Assistant: (no reply)")
         print(timer.pretty())
         logger.write(timer)
         return True
@@ -231,6 +232,7 @@ def _watch(cfg, args) -> int:
     llm.warm_up()
     tts, tts_fallback = build_tts(cfg.tts)
     assistant = Assistant(cfg, None, llm, tts, tts_fallback, Speaker(cfg.audio, mute=args.mute))
+    assistant.on_text = console_text_printer()
     try:
         watcher = start_vision(cfg.vision)
     except Exception as exc:  # noqa: BLE001

@@ -44,6 +44,7 @@
   #camButtons button { font-size: 14px; padding: 6px 12px; border-radius: 10px; border: 1px solid var(--line);
     background: var(--card); color: var(--fg); }
   #camStatus { font-size: 13px; color: var(--muted); }
+  #vstats { font: 12px/1.5 ui-monospace, Menlo, monospace; color: var(--muted); text-align: center; white-space: pre-line; }
   .cam { align-self: flex-start; font-size: 13px; color: var(--muted); background: transparent; border: none; padding: 0 4px; }
   #right { display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--line); }
   @media (max-width: 760px) { #right { border-left: none; border-top: 1px solid var(--line); } }
@@ -74,6 +75,7 @@
       <div id="camStatus"></div>
     </div>
     <div id="lat"></div>
+    <div id="vstats"></div>
   </section>
   <section id="right">
     <div id="log"></div>
@@ -127,6 +129,9 @@ const $ = (id) => document.getElementById(id);
 let ws = null, ctx = null, started = false, micOn = true, micReady = false;
 let serverState = 'idle', playing = null, playQueue = [], pendingHeader = null;
 let decodeChain = Promise.resolve(), reconnectDelay = 1000, pingTimer = null, botBubble = null;
+// Clock sync: the PC's clock minus this page's clock, from the ping with the shortest round trip.
+let clockSamples = [];
+const bubbles = {};
 let allowReconnect = true;
 // Phase 5: the iPad as the camera. The PC says in its 'config' message whether it wants frames.
 let camCfg = null, camStream = null, camOn = true, camFacing = 'environment', camTimer = null;
@@ -218,6 +223,8 @@ function connect() {
     reconnectDelay = 1000;
     setConn(true);
     send({ type: 'ping', t: performance.now() });
+    setTimeout(() => send({ type: 'ping', t: performance.now() }), 300);    // quick extra samples
+    setTimeout(() => send({ type: 'ping', t: performance.now() }), 700);    // for a good clock offset
     pingTimer = setInterval(() => send({ type: 'ping', t: performance.now() }), 5000);
     updateUI();
   };
@@ -254,9 +261,23 @@ function onMessage(e) {
       addLog('you', m.text);
       botBubble = null;
       break;
+    case 'text_chunk': {
+      // Answer text arrives as soon as each sentence is ready, before its audio.
+      let b = bubbles[m.id];
+      if (!b) { b = bubbles[m.id] = addLog('bot', m.text); botBubble = b; }
+      else { b.textContent += ' ' + m.text; $('log').scrollTop = $('log').scrollHeight; }
+      shownAck({ id: m.id, seq: m.seq });
+      break;
+    }
+    case 'text_end':
+      shownAck({ id: m.id, final: true });
+      break;
+    case 'vision_stats':
+      showVisionStats(m);
+      break;
     case 'audio':
       pendingHeader = m;
-      if (m.text) {
+      if (m.text) {               // only fallback phrases ("Give me a moment.") carry text here
         if (!botBubble) botBubble = addLog('bot', m.text);
         else { botBubble.textContent += ' ' + m.text; $('log').scrollTop = $('log').scrollHeight; }
       }
@@ -266,9 +287,16 @@ function onMessage(e) {
       botBubble = null;
       showLatency(m.latency, m.events);
       break;
-    case 'pong':
-      send({ type: 'rtt', ms: performance.now() - m.t });
+    case 'pong': {
+      const now = performance.now(), rtt = now - m.t;
+      if (typeof m.s === 'number') {
+        clockSamples.push({ rtt, offset: m.s - (m.t + rtt / 2) });
+        if (clockSamples.length > 8) clockSamples.shift();
+      }
+      const best = clockSamples.reduce((a, b) => (b.rtt < a.rtt ? b : a), clockSamples[0] || { offset: null });
+      send({ type: 'rtt', ms: rtt, offset: best.offset });
       break;
+    }
     case 'stop':
       stopPlayback(true);
       break;
@@ -285,9 +313,12 @@ function onMessage(e) {
       botBubble = null;
       if (m.latency) {
         const f = (v) => (v === null || v === undefined) ? '–' : Math.round(v);
-        $('lat').textContent = 'camera to speech ' + f(m.latency.e2e_ms) + ' ms\n' +
-          'detect ' + f(m.latency.detect_ms) + ' ms @ ' + f(m.latency.detect_fps) + ' fps · LLM ' +
-          f(m.latency.llm_ttft_ms) + ' ms';
+        const L = m.latency;
+        $('lat').textContent = 'camera to speech ' + f(L.e2e_ms) + ' ms · to text ' + f(L.e2e_text_ms) + ' ms\n' +
+          'frame → YOLO ' + f(L.frame_to_yolo_ms) + ' (Wi-Fi ' + f(L.uplink_ms) + ', wait ' + f(L.wait_ms) +
+          ') · YOLO ' + f(L.detect_ms) + ' ms\n' +
+          'context → first word ' + f(L.context_to_first_token_ms) + ' ms · on screen +' +
+          f(L.text_display_ms) + ' ms';
         $('lat').style.whiteSpace = 'pre-line';
       }
       break;
@@ -304,8 +335,29 @@ function showLatency(l, events) {
   $('lat').textContent =
     'end-to-end ' + f(l.e2e_ms) + ' ms\n' +
     'STT ' + f(l.stt_ms) + ' · LLM ' + f(l.llm_ttft_ms) + ' · TTS ' + f(l.tts_ttfa_ms) +
-    ' · RTT ' + f(l.net_rtt_ms) + ' ms' + (events && events.length ? '\n' + events.join(', ') : '');
+    ' · RTT ' + f(l.net_rtt_ms) + ' ms' +
+    (l.context_to_first_token_ms != null ? '\ncamera view ' + f(l.context_age_ms) + ' ms old · context → first word ' +
+      f(l.context_to_first_token_ms) + ' · → full reply ' + f(l.context_to_reply_ms) + ' ms' : '') +
+    (l.text_display_ms != null ? '\non screen +' + f(l.text_display_ms) + ' ms · full reply +' +
+      f(l.reply_display_ms) + ' ms · question → first words ' + f(l.e2e_text_ms) + ' ms' : '') +
+    (events && events.length ? '\n' + events.join(', ') : '');
   $('lat').style.whiteSpace = 'pre-line';
+}
+
+// Report when text has actually been drawn: the next animation frame comes just before the paint.
+function shownAck(info) {
+  requestAnimationFrame(() => send(Object.assign({ type: 'shown', t: performance.now() }, info)));
+}
+
+function showVisionStats(st) {
+  if (!st || !st.last) { $('vstats').textContent = st && st.camera === 'waiting' ? 'Vision: waiting for frames' : ''; return; }
+  const p = (k) => st[k] ? Math.round(st[k].p50) + ' (p95 ' + Math.round(st[k].p95) + ')' : '–';
+  $('vstats').textContent =
+    'Vision ' + (st.detect_fps || '–') + ' fps · camera ' + st.camera +
+    ' · newest result ' + Math.round(st.frame_age_now_ms) + ' ms old\n' +
+    'frame → YOLO ' + p('frame_to_yolo_ms') + ' ms\n' +
+    '  Wi-Fi ' + p('uplink_ms') + ' · wait ' + p('wait_ms') + ' ms\n' +
+    'YOLO ' + p('yolo_ms') + ' ms · last ' + Math.round(st.last.yolo_ms) + ' ms';
 }
 
 // ---------------------------------------------------------------- playback
@@ -382,12 +434,13 @@ function sendFrame() {
   camCanvas.width = w;
   camCanvas.height = h;
   camCanvas.getContext('2d').drawImage(v, 0, 0, w, h);
+  const capturedAt = performance.now();       // capture time, converted to PC time with the clock offset
   camCanvas.toBlob(async (blob) => {
     try {
       if (blob && ws && ws.readyState === WebSocket.OPEN) {
         const buf = await blob.arrayBuffer();
         // A JSON header, then the JPEG: sent back to back, so nothing can come in between.
-        ws.send(JSON.stringify({ type: 'frame' }));
+        ws.send(JSON.stringify({ type: 'frame', t: capturedAt }));
         ws.send(buf);
         framesSent++;
         if (framesSent % 20 === 0) {

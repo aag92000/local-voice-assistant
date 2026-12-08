@@ -12,10 +12,11 @@ iPad -> PC
     binary                      16 kHz mono int16 PCM microphone audio (any chunk size)
     {"type": "started", "seq"}  clip `seq` has started playing on the iPad
     {"type": "ended",   "seq"}  clip `seq` has finished playing
-    {"type": "ping", "t"}       answered with {"type": "pong", "t"}
-    {"type": "rtt", "ms"}       round-trip time measured by the iPad
+    {"type": "ping", "t"}       answered with {"type": "pong", "t", "s"} (s = PC clock, ms)
+    {"type": "rtt", "ms", "offset"}   round trip, and PC-minus-iPad clock offset (ms), measured by the iPad
+    {"type": "shown", "id", "seq" | "final", "t"}   reply text appeared on screen at iPad time t
     {"type": "text", "text"}    a typed question (no microphone needed)
-    {"type": "frame"}           followed by one binary JPEG camera frame (Phase 5, --camera ipad)
+    {"type": "frame", "t"}      followed by one binary JPEG camera frame captured at iPad time t
 PC -> iPad
     {"type": "state", "state"}  listening | thinking   (the iPad shows "speaking" while it plays audio)
     {"type": "vad", "speech"}   speech detected
@@ -25,6 +26,8 @@ PC -> iPad
     {"type": "error", "message"}
     {"type": "config", "camera", "fps", "width", "quality", "facing"}   sent on connect
     {"type": "commentary_start", "change"} / {"type": "commentary", "text", "latency"}
+    {"type": "text_chunk", "id", "seq", "text"} / {"type": "text_end", "id"}   reply text as it is ready
+    {"type": "vision_stats", ...}   live camera/YOLO metrics every 2 s
 
 The pipeline is the same one used locally. Only the "speaker" differs: RemoteSpeaker
 sends each clip to the iPad and reports back when it really started playing, so the
@@ -186,10 +189,15 @@ class Session:
         self.inbox: "queue.Queue" = queue.Queue()     # float32 frames or ("text", str)
         self.closed = threading.Event()
         self.rtt_ms: Optional[float] = None
+        self.clock_offset_ms: Optional[float] = None     # PC clock minus iPad clock
+        self._text_timers: dict = {}                      # reply id -> TurnTimer, for "shown" acks
+        self._text_seq: dict = {}
+        self.last_turn: Optional[dict] = None
         self.speaker = RemoteSpeaker(send_json, send_bytes, cfg.server.playback_ack_timeout_s)
         self.assistant = Assistant(cfg, comp.stt, comp.make_llm(), comp.tts, comp.tts_fallback,
                                    self.speaker, verbose=verbose)
         self.assistant.context_provider = comp.context_provider
+        self.assistant.on_text = self._send_text
         self.collector = UtteranceCollector(cfg.vad, cfg.audio.sample_rate, vad=comp.make_vad())
         self.listening = False
         self.turn = 0
@@ -201,6 +209,7 @@ class Session:
         if comp.make_commentary_llm is not None and comp.vision is not None:
             self.commentary = Assistant(cfg, None, comp.make_commentary_llm(), comp.tts,
                                         comp.tts_fallback, self.speaker, verbose=verbose)
+            self.commentary.on_text = self._send_text
         self.pending_event = None
         self.events_handled = 0
 
@@ -212,6 +221,42 @@ class Session:
 
     def on_text(self, text: str) -> None:
         self.inbox.put(("text", text))
+
+    # ---- clocks and on-screen text ----------------------------------------------------
+    def client_to_server(self, t_client_ms) -> Optional[float]:
+        """An iPad timestamp (its performance.now(), ms) in this PC's perf_counter seconds."""
+        if t_client_ms is None or self.clock_offset_ms is None:
+            return None
+        return (float(t_client_ms) + self.clock_offset_ms) / 1000.0
+
+    def _send_text(self, sentence, timer) -> None:
+        """Assistant.on_text hook: put reply text on the iPad as soon as each sentence is ready."""
+        rid = f"{timer.mode}-{timer.turn}"
+        if sentence is None:
+            self.send_json({"type": "text_end", "id": rid})
+            return
+        seq = self._text_seq.get(rid, 0)
+        self._text_seq[rid] = seq + 1
+        self._text_timers[rid] = timer
+        if len(self._text_timers) > 20:
+            oldest = next(iter(self._text_timers))
+            self._text_timers.pop(oldest, None)
+            self._text_seq.pop(oldest, None)
+        self.send_json({"type": "text_chunk", "id": rid, "seq": seq, "text": sentence})
+
+    def on_shown(self, data: dict) -> None:
+        """The page reports when text appeared. Converted to PC time with the clock offset;
+        without one yet, estimated as arrival minus half the round trip."""
+        timer = self._text_timers.get(str(data.get("id")))
+        if timer is None:
+            return
+        when = self.client_to_server(data.get("t"))
+        if when is None:
+            when = time.perf_counter() - (self.rtt_ms or 0) / 2000
+        if data.get("final"):
+            timer.mark("reply_shown", when=when)
+        elif data.get("seq") == 0:
+            timer.mark("text_shown", when=when)
 
     def on_event(self, event) -> None:
         if self.commentary is not None:
@@ -272,15 +317,19 @@ class Session:
         self.events_handled += 1
         self._set_state("thinking")
         self.send_json({"type": "commentary_start", "change": event.describe()})
+        snap = self.vision.snapshot()
         row = handle_event(event, self.vision.describe(), self.commentary, self.vision_logger,
                            self.events_handled, getattr(self.vision, "fps", 0.0), mode="ipad-vision",
-                           verbose=self.verbose)
+                           verbose=self.verbose, frame_time=snap.frame_time if snap else None)
         self.speaker.wait_idle()
         if self.closed.is_set():
             raise ClientGone()
+        latency = {k: row.get(k) for k in ("uplink_ms", "wait_ms", "frame_to_yolo_ms", "detect_ms",
+                                           "detect_fps", "confirm_ms", "context_to_first_token_ms",
+                                           "llm_ttft_ms", "text_display_ms", "e2e_text_ms", "e2e_ms")}
+        self.last_turn = {"commentary": latency}
         self.send_json({"type": "commentary", "text": row.get("reply", ""), "change": event.describe(),
-                        "latency": {k: row.get(k) for k in ("detect_ms", "detect_fps", "confirm_ms",
-                                                            "llm_ttft_ms", "e2e_ms")}})
+                        "latency": latency})
         self._resume_listening()
 
     def _resume_listening(self) -> None:
@@ -325,6 +374,7 @@ class Session:
         timer.mark("turn_end", overwrite=True)
         self.logger.write(timer)
         self._log(timer.pretty())
+        self.last_turn = {"latency": timer.summary(), "events": timer.events}
         self.send_json({"type": "turn", "transcript": timer.transcript, "reply": reply,
                         "latency": timer.summary(), "events": timer.events})
         self._resume_listening()
@@ -367,6 +417,19 @@ def create_app(cfg: Config, comp: Components, logger: LatencyLogger, verbose: bo
     def health():
         return {"ok": True, "busy": active["conn"] is not None}
 
+    @app.get("/metrics")
+    def metrics():
+        """Live observability: camera/YOLO frame timing and the last turn's latency budget."""
+        conn = active["conn"]
+        session = conn[0] if conn else None
+        return {
+            "connected": session is not None,
+            "network": None if session is None else {"rtt_ms": session.rtt_ms,
+                                                      "clock_offset_ms": session.clock_offset_ms},
+            "vision": comp.vision.stats() if comp.vision is not None else None,
+            "last_turn": None if session is None else session.last_turn,
+        }
+
     @app.websocket("/ws")
     async def ws_endpoint(ws: WebSocket):
         await ws.accept()
@@ -404,6 +467,15 @@ def create_app(cfg: Config, comp: Components, logger: LatencyLogger, verbose: bo
 
         assembler = FrameAssembler()
         expecting_frame = False
+        frame_t_client = None
+        stats_task = None
+        if comp.vision is not None:
+            async def push_stats() -> None:
+                while True:
+                    await asyncio.sleep(2)
+                    await ws.send_text(json.dumps({"type": "vision_stats", **comp.vision.stats()}))
+
+            stats_task = asyncio.create_task(push_stats())
         worker = threading.Thread(target=session.run, daemon=True, name="ipad-session")
         worker.start()
         if verbose:
@@ -417,9 +489,11 @@ def create_app(cfg: Config, comp: Components, logger: LatencyLogger, verbose: bo
                     if expecting_frame:
                         expecting_frame = False
                         if comp.frame_sink is not None:
-                            # Taken half a round trip ago, on average.
-                            age = (session.rtt_ms or 0) / 2000
-                            comp.frame_sink.push(msg["bytes"], time.perf_counter() - age)
+                            arrived = time.perf_counter()
+                            captured = session.client_to_server(frame_t_client)
+                            if captured is None:      # no clock sync yet: assume half a round trip
+                                captured = arrived - (session.rtt_ms or 0) / 2000
+                            comp.frame_sink.push(msg["bytes"], captured, arrived)
                     else:
                         session.on_audio(assembler.add(msg["bytes"]))
                     continue
@@ -428,13 +502,19 @@ def create_app(cfg: Config, comp: Components, logger: LatencyLogger, verbose: bo
                 if kind in ("started", "ended"):
                     session.speaker.on_client_event(kind, int(data.get("seq", -1)))
                 elif kind == "ping":
-                    await ws.send_text(json.dumps({"type": "pong", "t": data.get("t")}))
+                    await ws.send_text(json.dumps({"type": "pong", "t": data.get("t"),
+                                                   "s": time.perf_counter() * 1000}))
                 elif kind == "rtt":
                     session.rtt_ms = float(data.get("ms", 0))
+                    if data.get("offset") is not None:
+                        session.clock_offset_ms = float(data["offset"])
+                elif kind == "shown":
+                    session.on_shown(data)
                 elif kind == "text" and data.get("text", "").strip():
                     session.on_text(data["text"])
                 elif kind == "frame":
                     expecting_frame = True
+                    frame_t_client = data.get("t")
         except (WebSocketDisconnect, RuntimeError, ValueError):
             pass   # disconnected, closed by a takeover, or a malformed message
         except asyncio.CancelledError:
@@ -445,6 +525,8 @@ def create_app(cfg: Config, comp: Components, logger: LatencyLogger, verbose: bo
             # This block can itself be cancelled (e.g. server shutdown), so the bookkeeping
             # that must always happen sits in an inner `finally` with no awaits.
             session.close()
+            if stats_task is not None:
+                stats_task.cancel()
             if comp.frame_sink is not None and active["conn"] is not None and active["conn"][0] is session:
                 comp.frame_sink.disconnect()
             try:
@@ -534,9 +616,9 @@ def serve(cfg: Config, vision_watcher=None, commentary: bool = False) -> int:
     tts, tts_fallback = build_tts(cfg.tts)
     context_provider = None
     if vision_watcher is not None:
-        from .vision import vision_context
+        from .vision import VisionContext
 
-        context_provider = lambda: vision_context(vision_watcher)  # noqa: E731
+        context_provider = VisionContext(vision_watcher)
     make_commentary_llm = vision_logger = None
     if vision_watcher is not None and commentary:
         from .watch import VisionLatencyLogger, commentary_llm_config
@@ -567,6 +649,16 @@ def serve(cfg: Config, vision_watcher=None, commentary: bool = False) -> int:
         print("The iPad's camera is the vision source: allow camera access when Safari asks.")
     if make_commentary_llm is not None:
         print("Scene commentary is on: the iPad will speak when the camera view changes.")
+    if vision_watcher is not None:
+        from .vision import format_stats
+
+        def print_vision_stats() -> None:
+            while True:
+                time.sleep(30)
+                print(format_stats(vision_watcher.stats()))
+
+        threading.Thread(target=print_vision_stats, daemon=True, name="vision-stats").start()
+        print(f"Live metrics: {scheme}://localhost:{cfg.server.port}/metrics")
     print("Press Ctrl+C to stop.\n")
     uvicorn.run(app, host=cfg.server.host, port=cfg.server.port, log_level="warning", **ssl)
     return 0

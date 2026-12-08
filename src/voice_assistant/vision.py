@@ -15,10 +15,11 @@ a plain-text scene summary, so the model never sees pixels, boxes or confidences
 """
 from __future__ import annotations
 
+import collections
 import queue
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 from .config import VisionConfig
@@ -50,6 +51,7 @@ class SceneEvent:
     first_seen: float                          # frame time when the change first appeared
     confirmed: float                           # when the debounce accepted it
     infer_ms: float = 0.0
+    frame: dict = field(default_factory=dict)  # timing of the frame that confirmed it (FrameTiming)
 
     def describe(self) -> str:
         if self.kind == "camera_lost":
@@ -64,6 +66,46 @@ class SceneEvent:
             elif a < b:
                 parts.append(f"{b - a} fewer {plural(name, b - a)} ({a} now)")
         return "; ".join(parts) or "no change"
+
+
+@dataclass
+class FrameTiming:
+    """Where the time went for one frame (perf_counter seconds; reported in ms).
+
+    captured -> arrived      uplink: the Wi-Fi trip from the iPad (0 for a PC webcam)
+    arrived  -> yolo_start   wait: JPEG decode plus waiting for the detector to be free
+    yolo_start -> yolo_end   YOLO inference
+    """
+    captured: float
+    arrived: float
+    yolo_start: float
+    yolo_end: float
+    decode_ms: float = 0.0
+
+    KEYS = ("uplink_ms", "wait_ms", "frame_to_yolo_ms", "yolo_ms", "decode_ms", "frame_to_result_ms")
+
+    @property
+    def uplink_ms(self) -> float:
+        return max(0.0, (self.arrived - self.captured) * 1000)
+
+    @property
+    def wait_ms(self) -> float:
+        return max(0.0, (self.yolo_start - self.arrived) * 1000)
+
+    @property
+    def frame_to_yolo_ms(self) -> float:
+        return max(0.0, (self.yolo_start - self.captured) * 1000)
+
+    @property
+    def yolo_ms(self) -> float:
+        return (self.yolo_end - self.yolo_start) * 1000
+
+    @property
+    def frame_to_result_ms(self) -> float:
+        return max(0.0, (self.yolo_end - self.captured) * 1000)
+
+    def as_dict(self) -> dict:
+        return {k: round(getattr(self, k), 1) for k in self.KEYS}
 
 
 # --------------------------------------------------------------------------- summarising
@@ -262,6 +304,9 @@ class RemoteFrameSource:
         self._seq = 0
         self._decoded_seq = -1
         self._good_seq = -1              # counts only frames that decoded: a corrupt one is not "new"
+        self._arrival = 0.0
+        self.last_arrival = 0.0          # arrival time of the frame latest() last returned
+        self.last_decode_ms = 0.0
         self._frame = None
         self._frame_time = 0.0
         self.ended = False
@@ -275,13 +320,15 @@ class RemoteFrameSource:
     def stop(self) -> None:
         self.connected = False
 
-    def push(self, jpeg: bytes, frame_time: float) -> bool:
-        """Called by the server for each frame. Returns False if the frame was rejected."""
+    def push(self, jpeg: bytes, frame_time: float, arrival_time: Optional[float] = None) -> bool:
+        """Called by the server for each frame: `frame_time` is when the iPad captured it (in
+        this PC's clock), `arrival_time` when it reached the PC. Returns False if rejected."""
         if not jpeg or len(jpeg) > self.MAX_JPEG_BYTES or jpeg[:2] != b"\xff\xd8":
             self.frames_rejected += 1
             return False
+        arrival = time.perf_counter() if arrival_time is None else arrival_time
         with self._lock:
-            self._jpeg, self._time = jpeg, frame_time
+            self._jpeg, self._time, self._arrival = jpeg, min(frame_time, arrival), arrival
             self._seq += 1
             self.frames_received += 1
             self.connected = True
@@ -292,17 +339,20 @@ class RemoteFrameSource:
 
     def latest(self):
         with self._lock:
-            seq, jpeg, t = self._seq, self._jpeg, self._time
+            seq, jpeg, t, arrival = self._seq, self._jpeg, self._time, self._arrival
         if jpeg is not None and seq != self._decoded_seq:
             import cv2
             import numpy as np
 
+            t0 = time.perf_counter()
             frame = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR)
             self._decoded_seq = seq
             if frame is None:
                 self.frames_rejected += 1
             else:
                 self._frame, self._frame_time = frame, t
+                self.last_arrival = arrival
+                self.last_decode_ms = (time.perf_counter() - t0) * 1000
                 self._good_seq += 1
         return self._good_seq, self._frame, self._frame_time
 
@@ -317,6 +367,16 @@ class YoloDetector:
         self.cfg = cfg
         self.model = YOLO(cfg.model)                 # downloads yolo26n.pt on first use
         self.annotated = None
+        self._warm_up()
+
+    def _warm_up(self) -> None:
+        """The first inference is far slower than the rest (model set-up). Do it now, on a blank
+        image and without the tracker, so it neither delays nor skews the real frame timings."""
+        import numpy as np
+
+        size = self.cfg.imgsz
+        self.model.predict(np.zeros((size, size, 3), np.uint8), imgsz=size, device=self.cfg.device,
+                           verbose=False)
 
     def detect(self, frame) -> List[Detection]:
         result = self.model.track(frame, persist=True, verbose=False, imgsz=self.cfg.imgsz,
@@ -345,11 +405,27 @@ def is_ipad_source(value) -> bool:
     return parse_source(value) == "ipad"
 
 
-def vision_context(watcher: "VisionWatcher") -> str:
+def vision_context(watcher: "VisionWatcher", snap: Optional["SceneSnapshot"] = None) -> str:
     """Per-turn context for questions asked while the camera is on."""
+    scene = (describe_scene(snap, time.perf_counter(), watcher.cfg.stale_after_s) if snap is not None
+             else watcher.describe())
     return ("You are connected to a camera and can see the scene described below. Use it only when "
             "the question is about what you can see, and never invent objects that are not listed. "
-            + watcher.describe())
+            + scene)
+
+
+class VisionContext:
+    """Context provider for the assistant: the current view, plus the capture time of the
+    picture it came from, so the log can show how old the view was when the model used it."""
+
+    def __init__(self, watcher: "VisionWatcher"):
+        self.watcher = watcher
+        self.last_frame_time: Optional[float] = None
+
+    def __call__(self) -> str:
+        snap = self.watcher.snapshot()
+        self.last_frame_time = snap.frame_time if snap is not None and snap.status == "ok" else None
+        return vision_context(self.watcher, snap)
 
 
 def start_vision(cfg: VisionConfig, wait_s: float = 6.0, verbose: bool = True) -> "VisionWatcher":
@@ -376,6 +452,16 @@ def start_vision(cfg: VisionConfig, wait_s: float = 6.0, verbose: bool = True) -
     return watcher
 
 
+def format_stats(st: dict) -> str:
+    """One console line from VisionWatcher.stats(): median (p95) values in ms."""
+    if not st.get("last"):
+        return f"[vision] camera {st.get('camera')}: no frames processed yet"
+    p = lambda k: f"{st[k]['p50']:.0f} ({st[k]['p95']:.0f})"  # noqa: E731
+    return (f"[vision] {st.get('detect_fps') or 0} fps, camera {st['camera']} | frame -> YOLO {p('frame_to_yolo_ms')} ms"
+            f" = uplink {p('uplink_ms')} + wait {p('wait_ms')} | YOLO {p('yolo_ms')} ms, last "
+            f"{st['last']['yolo_ms']:.0f} ms | median (p95)")
+
+
 # --------------------------------------------------------------------------- watcher
 class VisionWatcher:
     """Runs detection continuously and publishes the latest scene plus change events."""
@@ -391,6 +477,8 @@ class VisionWatcher:
         self._snapshot: Optional[SceneSnapshot] = None
         self.fps = 0.0
         self.errors = 0
+        self.frames_processed = 0
+        self.timings: "collections.deque[FrameTiming]" = collections.deque(maxlen=120)
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._run, daemon=True, name="vision")
         self._camera_ok = None
@@ -415,6 +503,31 @@ class VisionWatcher:
 
     def describe(self) -> str:
         return describe_scene(self.snapshot(), time.perf_counter(), self.cfg.stale_after_s)
+
+    def stats(self) -> dict:
+        """Live frame metrics: the last frame, plus median and 95th percentile over ~the last
+        120 frames. All times in milliseconds."""
+        with self._lock:
+            timings = list(self.timings)
+            snap = self._snapshot
+        out: dict = {"frames_processed": self.frames_processed, "errors": self.errors,
+                     "camera": "waiting" if snap is None else ("lost" if self._camera_ok is False else "ok")}
+        src = self.source
+        for name in ("frames_received", "frames_rejected"):
+            if hasattr(src, name):
+                out[name] = getattr(src, name)
+        if not timings:
+            return out
+        if len(timings) >= 2:
+            span = timings[-1].yolo_end - timings[0].yolo_end
+            out["detect_fps"] = round((len(timings) - 1) / span, 1) if span > 0 else None
+        out["frame_age_now_ms"] = round((time.perf_counter() - timings[-1].captured) * 1000, 1)
+        out["last"] = timings[-1].as_dict()
+        for key in FrameTiming.KEYS:
+            vals = sorted(getattr(t, key) for t in timings)
+            out[key] = {"p50": round(vals[len(vals) // 2], 1),
+                        "p95": round(vals[min(len(vals) - 1, int(0.95 * len(vals)))], 1)}
+        return out
 
     def _camera_status(self, ok: bool, now: float) -> None:
         if self._camera_ok is None:
@@ -445,10 +558,13 @@ class VisionWatcher:
                 self._stop.wait(0.01)
                 continue
             last_seq = seq
+            arrival = getattr(self.source, "last_arrival", 0.0) or frame_time
+            decode_ms = getattr(self.source, "last_decode_ms", 0.0)
             try:
                 t0 = time.perf_counter()
                 dets = self.detector.detect(frame)
-                infer_ms = (time.perf_counter() - t0) * 1000
+                t1 = time.perf_counter()
+                infer_ms = (t1 - t0) * 1000
             except Exception as exc:  # noqa: BLE001 - one bad frame must not stop vision
                 self.errors += 1
                 if self.verbose and self.errors <= 3:
@@ -456,10 +572,15 @@ class VisionWatcher:
                 continue
             h, w = frame.shape[:2]
             snap = summarise(dets, w, h, frame_time, infer_ms, self.cfg.min_conf, self.cfg.ignore_classes)
+            timing = FrameTiming(captured=frame_time, arrived=arrival, yolo_start=t0, yolo_end=t1,
+                                 decode_ms=decode_ms)
             with self._lock:
                 self._snapshot = snap
+                self.timings.append(timing)
+                self.frames_processed += 1
             event = self.changes.update(snap.counts, frame_time, infer_ms)
             if event is not None:
+                event.frame = timing.as_dict()
                 self.events.put(event)
             if self.cfg.show_window:
                 self._show()

@@ -6,10 +6,16 @@ Each change event becomes one short prompt to the language model; the reply is
 spoken through the normal pipeline. The latency budget per event is logged to
 logs/vision_latency.csv:
 
+    uplink_ms       frame captured -> arrived at the PC (iPad camera: the Wi-Fi trip; webcam: 0)
+    wait_ms         arrived -> YOLO started on it (JPEG decode + waiting for the detector)
+    frame_to_yolo_ms  captured -> YOLO started (uplink + wait)
     detect_ms       YOLO inference time on the frame that confirmed the change
     confirm_ms      change first seen -> accepted after debounce (mostly `vision.debounce_s`)
+    context_to_first_token_ms  scene prompt ready -> narrator model's first token
     llm_ttft_ms     prompt sent -> first token
     tts_ttfa_ms     first sentence -> its audio ready
+    text_display_ms first sentence ready -> shown on screen
+    e2e_text_ms     change first seen -> comment text on screen
     e2e_ms          change first seen -> first audio playing (what the user experiences)
 """
 from __future__ import annotations
@@ -17,6 +23,7 @@ from __future__ import annotations
 import csv
 import dataclasses
 import queue
+import time
 
 from datetime import datetime
 from pathlib import Path
@@ -25,8 +32,10 @@ from .config import Config
 from .latency import TurnTimer
 from .vision import SceneEvent, VisionWatcher
 
-VISION_COLUMNS = ["timestamp", "event", "model", "imgsz", "detect_fps", "detect_ms", "confirm_ms",
-                  "llm_ttft_ms", "tts_ttfa_ms", "e2e_ms", "events", "change", "reply"]
+VISION_COLUMNS = ["timestamp", "event", "model", "imgsz", "detect_fps", "uplink_ms", "wait_ms",
+                  "frame_to_yolo_ms", "detect_ms", "confirm_ms", "context_to_first_token_ms",
+                  "llm_ttft_ms", "tts_ttfa_ms", "text_display_ms", "e2e_text_ms", "e2e_ms",
+                  "events", "change", "reply"]
 
 
 def _ms(a, b):
@@ -54,10 +63,16 @@ class VisionLatencyLogger:
             "event": event.kind,
             **self.meta,
             "detect_fps": round(fps, 1),
+            "uplink_ms": event.frame.get("uplink_ms"),
+            "wait_ms": event.frame.get("wait_ms"),
+            "frame_to_yolo_ms": event.frame.get("frame_to_yolo_ms"),
             "detect_ms": round(event.infer_ms, 1),
             "confirm_ms": _ms(event.first_seen, event.confirmed),
+            "context_to_first_token_ms": _ms(m("context_ready"), m("llm_first_token")),
             "llm_ttft_ms": _ms(m("llm_request"), m("llm_first_token")),
             "tts_ttfa_ms": _ms(m("first_sentence"), m("tts_first_audio")),
+            "text_display_ms": _ms(m("first_sentence"), m("text_shown")),
+            "e2e_text_ms": _ms(event.first_seen, m("text_shown")),
             "e2e_ms": _ms(event.first_seen, m("playback_start")),
             "events": ";".join(timer.events),
             "change": event.describe(),
@@ -81,7 +96,8 @@ def merge_events(older: SceneEvent, newer: SceneEvent) -> SceneEvent:
 
 
 def handle_event(event: SceneEvent, scene: str, assistant, logger: VisionLatencyLogger, n: int,
-                 fps: float, mode: str = "vision", skipped: int = 0, verbose: bool = True) -> dict:
+                 fps: float, mode: str = "vision", skipped: int = 0, verbose: bool = True,
+                 frame_time: float | None = None) -> dict:
     """Speak one comment for one scene event, and log its latency. Shared by --watch and the iPad."""
     timer = TurnTimer(turn=n, mode=mode)
     timer.mark("speech_end", when=event.first_seen)
@@ -94,23 +110,34 @@ def handle_event(event: SceneEvent, scene: str, assistant, logger: VisionLatency
         assistant.say(event.describe(), timer)
         timer.reply = event.describe()
     else:
-        if verbose:
+        prompt = commentary_prompt(event, scene)
+        timer.mark("context_ready")
+        timer.context_frame_time = frame_time
+        printing = verbose and assistant.on_text is None
+        if printing:
             print("Assistant: ", end="", flush=True)
-        reply = assistant.respond(commentary_prompt(event, scene), timer)
-        if verbose:
+        reply = assistant.respond(prompt, timer)
+        if printing:
             print(reply or "(no reply)")
     row = logger.write(event, timer, fps)
     if verbose:
         print(f"[event {n}] detect {row['detect_ms']} ms @ {row['detect_fps']} fps | "
               f"confirm {row['confirm_ms']} ms | LLM TTFT {row['llm_ttft_ms']} ms | "
               f"END-TO-END {row['e2e_ms']} ms")
+        if row["frame_to_yolo_ms"] is not None:
+            print(f"          frame -> YOLO {row['frame_to_yolo_ms']} ms (uplink {row['uplink_ms']} ms, "
+                  f"wait {row['wait_ms']} ms) | context -> first token {row['context_to_first_token_ms']} ms"
+                  f" | text on screen {row['text_display_ms']} ms after ready")
     return row
 
 
 def run_watch(cfg: Config, watcher: VisionWatcher, assistant, logger: VisionLatencyLogger,
               stop_when_finished: bool = True, max_events: int | None = None) -> int:
     """Speak a short comment for each scene change until Ctrl+C (or the replay video ends)."""
+    from .vision import format_stats
+
     handled = 0
+    next_status = time.perf_counter() + 30
     try:
         while max_events is None or handled < max_events:
             try:
@@ -118,6 +145,9 @@ def run_watch(cfg: Config, watcher: VisionWatcher, assistant, logger: VisionLate
             except queue.Empty:
                 if stop_when_finished and watcher.finished and watcher.events.empty():
                     break
+                if time.perf_counter() >= next_status:          # a metrics line every 30 s
+                    print(format_stats(watcher.stats()))
+                    next_status = time.perf_counter() + 30
                 continue
             # If several changes queued up while we were talking, only the newest matters.
             skipped = 0
@@ -128,8 +158,9 @@ def run_watch(cfg: Config, watcher: VisionWatcher, assistant, logger: VisionLate
                 except queue.Empty:
                     break
             handled += 1
+            snap = watcher.snapshot()
             handle_event(event, watcher.describe(), assistant, logger, handled, watcher.fps,
-                         skipped=skipped)
+                         skipped=skipped, frame_time=snap.frame_time if snap else None)
     except KeyboardInterrupt:
         print("\nStopped.")
     finally:

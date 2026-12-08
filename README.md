@@ -181,6 +181,19 @@ How it behaves:
 
 Settings are in `config.yaml` under `vision:`: `ipad_fps`, `ipad_width`, `ipad_jpeg_quality` and `ipad_facing` (`environment` = back camera, `user` = front camera).
 
+**Observability: where the time goes**
+
+| # | Metric | Measured from → to | Where to see it |
+|---|---|---|---|
+| 1 | **Frame → YOLO** (`frame_to_yolo_ms`) | Frame captured on the iPad → YOLO starts on it, split into **uplink** (Wi-Fi trip) and **wait** (JPEG decode + detector busy) | Live panel on the page, `/metrics`, console every 30 s, `vision_latency.csv` |
+| 2 | **YOLO time** (`yolo_ms`) | Inference on the latest frame, plus median and 95th percentile over the last 120 frames | Same as above |
+| 3 | **Camera context → answer** | How old the camera view was when used (`context_age_ms`); context ready → model's first token (`context_to_first_token_ms`) and → full reply (`context_to_reply_ms`) | Page latency panel, console per turn, `latency.csv` |
+| 4 | **Answer → on screen** | First sentence ready → shown (`text_display_ms`); model finished → whole reply shown (`reply_display_ms`); end of your question → first words shown (`e2e_text_ms`) | Same as above |
+
+The iPad's clock isn't the PC's clock, so the page estimates the offset between them from its pings, using the one with the shortest round trip, the same idea as NTP. Each frame carries its capture time, and each block of text is acknowledged with the time it was drawn. Both are converted to PC time with that offset, so the Wi-Fi and display times are measured rather than guessed. On the PC console, text is shown the moment each sentence is ready, so `text_display_ms` there is close to zero.
+
+Live JSON while `--serve` is running: `https://localhost:8443/metrics`.
+
 **Tune it for your CPU**
 
 ```

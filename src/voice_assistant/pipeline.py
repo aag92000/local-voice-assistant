@@ -54,7 +54,11 @@ class Assistant:
         self.verbose = verbose
         self._stt_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="stt")
         # Optional callable returning extra context for each turn, e.g. the current camera view.
+        # If it has a `last_frame_time` attribute, the age of that picture is logged too.
         self.context_provider = None
+        # Optional callable(sentence, timer) that shows reply text as soon as each sentence is
+        # ready; called with None after the last sentence. It marks text_shown / reply_shown.
+        self.on_text = None
 
     # ------------------------------------------------------------------ STT
     def transcribe(self, audio: np.ndarray, timer: TurnTimer) -> Optional[str]:
@@ -96,6 +100,8 @@ class Assistant:
         if self.context_provider is not None:
             try:
                 context = self.context_provider()
+                timer.mark("context_ready")
+                timer.context_frame_time = getattr(self.context_provider, "last_frame_time", None)
             except Exception as exc:  # noqa: BLE001 - missing context must not block an answer
                 timer.event("context_error")
                 self._log(f"[context] unavailable: {exc}")
@@ -111,6 +117,7 @@ class Assistant:
             nonlocal sentences_sent
             if sentences_sent == 0:
                 timer.mark("first_sentence")
+            self._show_text(sentence, timer)          # text first: it is ready before the audio
             speech_q.put(SpeechItem(sentence))
             sentences_sent += 1
 
@@ -172,6 +179,8 @@ class Assistant:
             self.speaker.stop()
             raise
         finally:
+            if sentences_sent:
+                self._show_text(None, timer)
             speech_q.put(_SENTINEL)
 
         tts_thread.join()
@@ -182,6 +191,14 @@ class Assistant:
         if reply and "llm_error" not in timer.events:
             self.llm.remember(user_text, reply)
         return reply
+
+    def _show_text(self, sentence: Optional[str], timer: TurnTimer) -> None:
+        if self.on_text is None:
+            return
+        try:
+            self.on_text(sentence, timer)
+        except Exception as exc:  # noqa: BLE001 - a display problem must not stop the answer
+            self._log(f"[display] {exc}")
 
     def say(self, text: str, timer: Optional[TurnTimer] = None) -> None:
         """Speak a fixed phrase (fallback messages, greetings)."""
@@ -248,7 +265,9 @@ class Assistant:
             if not item.is_filler:
                 timer.mark("answer_playback")
 
-        self.speaker.play(item.audio, item.sample_rate, on_start=started, text=item.text)
+        # Answer text already went to the screen through on_text; send only fallback phrases' text.
+        text = item.text if (item.is_filler or self.on_text is None) else ""
+        self.speaker.play(item.audio, item.sample_rate, on_start=started, text=text)
 
     def _log(self, msg: str) -> None:
         if self.verbose:

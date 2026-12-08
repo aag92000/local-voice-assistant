@@ -63,9 +63,9 @@ def make(tmp_path, commentary=True):
         if commentary else None,
         vision_logger=VisionLatencyLogger(tmp_path / "v.csv", "fake", 480),
     )
-    from voice_assistant.vision import vision_context
+    from voice_assistant.vision import VisionContext
 
-    comp.context_provider = lambda: vision_context(watcher)
+    comp.context_provider = VisionContext(watcher)            # as serve() does
     app = create_app(cfg, comp, LatencyLogger(tmp_path / "lat.csv", "s", "l", "t"), verbose=False)
     client = TestClient(app).__enter__()
     _clients.append((client, watcher))
@@ -131,7 +131,8 @@ def test_scene_change_on_ipad_camera_is_spoken_on_ipad(tmp_path):
         msgs = read_until(ws, back_to_listening_after("commentary"))
     start = next(m for m in msgs if m["type"] == "commentary_start")
     assert start["change"] == "1 more person (2 now)"
-    assert [m["text"] for m in msgs if m["type"] == "audio"] == ["Someone has joined you."]
+    assert [m["text"] for m in msgs if m["type"] == "text_chunk"] == ["Someone has joined you."]
+    assert len([m for m in msgs if m["type"] == "audio"]) == 1       # its audio follows the text
     done = next(m for m in msgs if m["type"] == "commentary")
     assert done["latency"]["e2e_ms"] is not None
     assert sink.frames_received >= 22
@@ -188,4 +189,5 @@ def test_frames_ignored_when_ipad_is_not_the_camera(tmp_path):
         assert json.loads(ws.receive_text())["state"] == "listening"
         send_frames(ws, 100, 3)                                         # must not be taken as audio
         ws.send_text(json.dumps({"type": "ping", "t": 1}))
-        assert json.loads(ws.receive_text()) == {"type": "pong", "t": 1}
+        pong = json.loads(ws.receive_text())
+        assert pong["type"] == "pong" and pong["t"] == 1 and "s" in pong
