@@ -14,6 +14,9 @@ recordings/*
 logs/*
 !logs/.gitkeep
 
+# YOLO weights downloaded on first use
+*.pt
+
 # Generated HTTPS certificate (contains a private key)
 certs/
 
