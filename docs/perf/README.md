@@ -68,6 +68,18 @@ iPad camera (`--serve --watch --camera ipad`) and a set of spoken questions.
 | 2026-12-08 | 0.1 (baseline) | 11.98 s | 6.22 s | 3.50 s | 6.92 s | 38% |
 | 2026-12-08 | 0.2.0+3d14ef4 (8 comments, 5 questions) | 11.18 s (mean 15.3 → 11.2 s, worst 27.8 → 15.9 s) | 4.33 s (worst 21.1 → 6.7 s) | 3.79 s | 5.15 s | 40% (2 of 5) |
 
+| 2026-12-08 | 0.2.0+3d14ef4 (full run: 20 comments, 7 questions) | 8.00 s | 2.64 s | 3.66 s | 10.01 s | 57% (4 of 7) |
+| 2026-12-08 | 0.3.0+2e29f68 (38 comments, no questions) | 6.94 s | 1.70 s | 3.54 s | – | – |
+| 2026-12-08 | 0.3.1+b23bd10 (8 comments in 5 min, no questions) | 7.97 s | 2.32 s | 3.79 s | – | – |
+
+Comment quality per build (camera):
+
+| Build | Comments per minute | Comments reversing the previous one within 30 s | Answers retried / discarded |
+|---|---|---|---|
+| 0.2.0 | 0.9 | 53% | not checked |
+| 0.3.0 | 2.4 | **78%** (the cell phone flicker) | 0% / 0% |
+| 0.3.1 | 1.6 | **14%** (1 of 7: a person leaving while the laptop stayed) | 12% / 12% (1 of 8) |
+
 Notes on the 0.2.0 run:
 - Merging queued comments removed the backlog: the worst change-to-speech fell from 27.8 s to 15.9 s and the mean by 27%. The median moved only 7%, because the remaining time is mostly the model.
 - Text-to-speech start rose from 0.88 to 1.57 s (median). The sample is small (8) and spread out (0.6–1.9 s), so this needs a longer run before acting on it.
