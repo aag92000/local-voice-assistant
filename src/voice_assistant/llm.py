@@ -63,22 +63,27 @@ class OllamaChat:
         self.client.generate(model=self.cfg.model, prompt="", keep_alive=self.cfg.keep_alive)
 
     # ----- chat ------------------------------------------------------------
-    def _messages(self, user_text: str) -> List[dict]:
+    def _messages(self, user_text: str, context: Optional[str] = None) -> List[dict]:
         keep = self.history[-2 * self.cfg.max_history_turns:] if self.cfg.max_history_turns else []
-        return [{"role": "system", "content": self.cfg.system_prompt.strip()}, *keep,
-                {"role": "user", "content": user_text}]
+        system = [{"role": "system", "content": self.cfg.system_prompt.strip()}]
+        if context:
+            # Fresh context (e.g. the camera view) for this turn only: it is not stored in history,
+            # so old views never pile up or contradict the current one.
+            system.append({"role": "system", "content": context})
+        return [*system, *keep, {"role": "user", "content": user_text}]
 
     def remember(self, user_text: str, reply: str) -> None:
         self.history += [{"role": "user", "content": user_text},
                          {"role": "assistant", "content": reply}]
 
-    def stream(self, user_text: str, cancel: threading.Event) -> "queue.Queue[StreamItem]":
+    def stream(self, user_text: str, cancel: threading.Event,
+               context: Optional[str] = None) -> "queue.Queue[StreamItem]":
         """Start generating in the background. Read Token/Done/Failed items from the queue."""
         out: "queue.Queue[StreamItem]" = queue.Queue()
         options = {"temperature": self.cfg.temperature, "num_predict": self.cfg.num_predict}
         if self.cfg.seed is not None:
             options["seed"] = self.cfg.seed
-        messages = self._messages(user_text)
+        messages = self._messages(user_text, context)
 
         def worker():
             try:

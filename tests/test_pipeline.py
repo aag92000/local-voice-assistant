@@ -20,7 +20,8 @@ class FakeLLM:
         self.script = script          # list of (delay_s, item)
         self.history = []
 
-    def stream(self, user_text, cancel):
+    def stream(self, user_text, cancel, context=None):
+        self.last_prompt, self.last_context = user_text, context
         q = queue.Queue()
 
         def run():

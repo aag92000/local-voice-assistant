@@ -166,6 +166,7 @@ class Components:
     tts_fallback: object
     make_llm: Callable[[], object]
     make_vad: Callable[[], Callable[[np.ndarray], float]]
+    context_provider: Optional[Callable[[], str]] = None     # e.g. the webcam view (Phase 5)
 
 
 class Session:
@@ -181,6 +182,7 @@ class Session:
         self.speaker = RemoteSpeaker(send_json, send_bytes, cfg.server.playback_ack_timeout_s)
         self.assistant = Assistant(cfg, comp.stt, comp.make_llm(), comp.tts, comp.tts_fallback,
                                    self.speaker, verbose=verbose)
+        self.assistant.context_provider = comp.context_provider
         self.collector = UtteranceCollector(cfg.vad, cfg.audio.sample_rate, vad=comp.make_vad())
         self.listening = False
         self.turn = 0
@@ -425,7 +427,7 @@ def ensure_self_signed_cert(cert_file: str, key_file: str) -> None:
 
 
 # --------------------------------------------------------------------------- entry point
-def serve(cfg: Config) -> int:
+def serve(cfg: Config, vision_watcher=None) -> int:
     import uvicorn
 
     from .llm import OllamaChat
@@ -442,8 +444,14 @@ def serve(cfg: Config) -> int:
     probe.warm_up()
     stt = SpeechToText(cfg.stt)
     tts, tts_fallback = build_tts(cfg.tts)
+    context_provider = None
+    if vision_watcher is not None:
+        from .vision import vision_context
+
+        context_provider = lambda: vision_context(vision_watcher)  # noqa: E731
     comp = Components(stt=stt, tts=tts, tts_fallback=tts_fallback,
-                      make_llm=lambda: OllamaChat(cfg.llm), make_vad=StreamingVAD)
+                      make_llm=lambda: OllamaChat(cfg.llm), make_vad=StreamingVAD,
+                      context_provider=context_provider)
     logger = LatencyLogger(cfg.logging.latency_csv, cfg.stt.model, cfg.llm.model, tts.name)
     app = create_app(cfg, comp, logger)
 

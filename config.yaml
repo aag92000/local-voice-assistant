@@ -59,6 +59,20 @@ server:                       # Phase 4: iPad / browser front end  (python -m vo
   key_file: certs/key.pem
   playback_ack_timeout_s: 5   # how long to wait for the iPad to report that a clip started playing
 
+vision:                       # Phase 5: webcam -> object detection -> reasoning
+  source: 0                   # 0 = first webcam; or a video file path for replay, e.g. recordings/desk.mp4
+  model: yolo26n.pt           # nano model: fastest on a CPU. yolo26s.pt is more accurate but ~3x slower
+  device: cpu                 # cpu | 0 (first NVIDIA GPU)
+  imgsz: 480                  # image size YOLO works at: 320 faster, 640 sees small objects better
+  max_fps: 8                  # cap on detections per second, to leave CPU for Whisper and Ollama
+  min_conf: 0.5               # ignore detections below this confidence
+  ignore_classes: []          # e.g. [chair, dining table] to stop furniture being reported
+  debounce_s: 1.0             # a change must hold this long before it counts (stops flicker)
+  min_event_interval_s: 8     # at most one spoken comment per this many seconds (stops chatter)
+  stale_after_s: 2.0          # older than this, the view counts as unavailable
+  show_window: false          # true = show the camera with boxes drawn (needs desktop OpenCV)
+  latency_csv: logs/vision_latency.csv
+
 logging:
   latency_csv: logs/latency.csv
   save_utterances: false      # true = save each spoken input as WAV in recordings/ for replay

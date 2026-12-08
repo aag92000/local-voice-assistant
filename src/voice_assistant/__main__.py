@@ -5,6 +5,8 @@
     python -m voice_assistant --replay recordings  # feed saved WAV files through the pipeline
     python -m voice_assistant --list-devices       # show audio devices
     python -m voice_assistant --serve              # use an iPad / browser as mic and speaker
+    python -m voice_assistant --watch              # webcam: spoken comments when the scene changes
+    python -m voice_assistant --vision --text      # questions can use what the webcam sees
 """
 from __future__ import annotations
 
@@ -33,6 +35,10 @@ def parse_args(argv=None):
     mode.add_argument("--replay", metavar="DIR", help="run every .wav file in DIR through the pipeline")
     mode.add_argument("--list-devices", action="store_true", help="list audio devices and exit")
     mode.add_argument("--serve", action="store_true", help="run the web server for the iPad / browser client")
+    mode.add_argument("--watch", action="store_true", help="webcam mode: comment out loud when the scene changes")
+    p.add_argument("--vision", action="store_true", help="turn the webcam on so answers can use what it sees")
+    p.add_argument("--camera", metavar="SOURCE", help="webcam number (0, 1, ...) or a video file to replay")
+    p.add_argument("--show", action="store_true", help="show the camera picture with detection boxes")
     p.add_argument("--mute", action="store_true", help="don't play audio (still synthesises, for timing)")
     p.add_argument("--save-audio", action="store_true", help="save each spoken utterance for later replay")
     p.add_argument("--model", help="override the Ollama model, e.g. qwen2.5:3b")
@@ -57,11 +63,28 @@ def main(argv=None) -> int:
         cfg.stt.model = args.stt_model
     if args.save_audio:
         cfg.logging.save_utterances = True
+    if args.camera is not None:
+        cfg.vision.source = args.camera
+    if args.show:
+        cfg.vision.show_window = True
+
+    if args.watch:
+        return _watch(cfg, args)
+
+    watcher = None
+    if args.vision:
+        from .vision import start_vision
+
+        watcher = start_vision(cfg.vision)
 
     if args.serve:
         from .server import serve
 
-        return serve(cfg)
+        try:
+            return serve(cfg, vision_watcher=watcher)
+        finally:
+            if watcher:
+                watcher.stop()
 
     # Heavy imports only after argument parsing, so --help is instant.
     from .audio_io import Microphone, Speaker, load_wav_16k_mono, save_wav
@@ -89,6 +112,10 @@ def main(argv=None) -> int:
     tts, tts_fallback = build_tts(cfg.tts)
     speaker = Speaker(cfg.audio, mute=args.mute)
     assistant = Assistant(cfg, stt, llm, tts, tts_fallback, speaker)
+    if watcher is not None:
+        from .vision import vision_context
+
+        assistant.context_provider = lambda: vision_context(watcher)
     logger = LatencyLogger(cfg.logging.latency_csv, cfg.stt.model if stt else "-", cfg.llm.model, tts.name)
 
     mode = "text" if args.text else "replay" if args.replay else "live"
@@ -162,7 +189,41 @@ def main(argv=None) -> int:
     except KeyboardInterrupt:
         print("\nStopped.")
 
+    if watcher is not None:
+        watcher.stop()
     print(f"\nLatency log: {cfg.logging.latency_csv}")
+    return 0
+
+
+def _watch(cfg, args) -> int:
+    """--watch: spoken commentary on scene changes (no microphone or Whisper needed)."""
+    from .audio_io import Speaker
+    from .llm import OllamaChat
+    from .pipeline import Assistant
+    from .tts import build_tts
+    from .vision import start_vision
+    from .watch import VisionLatencyLogger, commentary_llm_config, run_watch
+
+    print("Starting up...")
+    llm = OllamaChat(commentary_llm_config(cfg))
+    try:
+        llm.check()
+    except RuntimeError as exc:
+        print(f"\nERROR: {exc}")
+        return 1
+    llm.warm_up()
+    tts, tts_fallback = build_tts(cfg.tts)
+    assistant = Assistant(cfg, None, llm, tts, tts_fallback, Speaker(cfg.audio, mute=args.mute))
+    try:
+        watcher = start_vision(cfg.vision)
+    except Exception as exc:  # noqa: BLE001
+        print(f"\nERROR: could not start vision ({exc.__class__.__name__}: {exc}).\n"
+              f'Install it with:  python -m pip install -e ".[vision]"')
+        return 1
+    logger = VisionLatencyLogger(cfg.vision.latency_csv, cfg.vision.model, cfg.vision.imgsz)
+    print("\nWatching. I'll speak when something changes. Press Ctrl+C to stop.")
+    n = run_watch(cfg, watcher, assistant, logger)
+    print(f"\n{n} scene changes handled. Latency log: {cfg.vision.latency_csv}")
     return 0
 
 

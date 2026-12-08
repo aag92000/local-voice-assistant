@@ -1,6 +1,6 @@
 # Failure Modes and Effects Analysis (FMEA)
 
-Scope: the live voice pipeline (microphone → VAD → Whisper → Ollama → Piper → speaker), including the Phase 4 iPad link.
+Scope: the live voice pipeline (microphone → VAD → Whisper → Ollama → Piper → speaker), including the Phase 4 iPad link and the Phase 5 webcam vision.
 Goal: **the assistant never hangs silently and never crashes because one component misbehaves.**
 Every failure mode has a detection mechanism, a defined degraded behaviour, and test evidence.
 
@@ -31,10 +31,20 @@ The ratings are initial engineering judgements. Update the O column from real da
 | 20 | iPad link | Assistant hears its own voice through the iPad mic | False turns, feedback loop | — (prevented by design) | Half duplex: the iPad streams only while the PC is listening and nothing is playing; browser echo cancellation on | 6 | 2 | 4 | 48 | Code review; manual test |
 | 21 | iPad link | Safari blocks the microphone (http:// page or untrusted certificate) | Voice input unavailable | `getUserMedia` error shown in the page | Typed questions still work; README gives the mkcert / Tailscale routes | 4 | 4 | 1 | 16 | Manual test |
 | 22 | iPad link | Two tabs or devices connect | Sessions fight over the model | Connection registry on the server | Newest connection takes over; the older page stops auto-reconnecting | 3 | 3 | 1 | 9 | `test_new_device_takes_over_old_session` |
+| 23 | Camera | Webcam unplugged, or taken by another app (Teams, Zoom) | Assistant describes an old view | Newest-frame age check (`vision.stale_after_s`) | Model told "camera unavailable"; "camera feed has stopped / is back" spoken; camera reopened every 2 s | 6 | 4 | 2 | 48 | `test_watcher_reports_camera_lost_and_restored`, `test_webcam_source_reconnects_after_unplug` |
+| 24 | Camera | Detector slower than the camera, so frames back up | Commentary about the past | — (prevented by design) | Grabber thread keeps only the newest frame | 5 | 5 | 2 | 50 | `test_video_file_source_plays_and_ends`; real replay test |
+| 25 | Detector | Detection flickers in and out on borderline confidence | Repeated "a cup appeared / disappeared" | Debounce (`vision.debounce_s`) | Change must hold 1 s; confidence threshold 0.5 | 4 | 6 | 2 | 48 | `test_flicker_shorter_than_debounce_is_ignored` |
+| 26 | Detector | Many real changes in a short time | Continuous chatter | Cooldown (`vision.min_event_interval_s`) | At most one comment per 8 s; queued changes merged into one | 3 | 5 | 2 | 30 | `test_cooldown_delays_but_does_not_lose_a_change`, `test_queued_changes_are_coalesced` |
+| 27 | Detector | Inference error on a corrupt frame | Vision thread stops | Exception per frame | Frame skipped and counted; vision continues | 5 | 2 | 1 | 10 | `test_watcher_emits_change_events_and_survives_bad_frames` |
+| 28 | Detector | Object missed or misclassified (low light, unusual angle, not one of the 80 COCO classes) | Wrong or missing description | — (not detected) | Larger `imgsz` or `yolo26s.pt`; answers are framed as "the camera sees", not certainty | 5 | 5 | 8 | 200 | Open – measure on recorded clips of your own rooms |
+| 29 | LLM | Model invents objects not in the scene list | Confident false statement | — | Context instructs it never to invent objects; it only ever gets the text list | 6 | 3 | 7 | 126 | Open – add a check that compares reply nouns with detected classes |
+| 30 | CPU | Vision competes with Whisper and Ollama for a CPU-only PC | Slower voice replies | Latency logs from both pipelines | Detection capped at `vision.max_fps` (8); nano model; imgsz 480 | 4 | 6 | 3 | 72 | Benchmark with `scripts/bench_detector.py` |
 
 ## Highest-priority open items
-1. **#12 false triggers** (RPN 72): replay recordings of background noise (TV, typing) and measure the false-start rate per threshold.
-2. **#13 premature endpointing** (RPN 48, was 120 at 600 ms): the default is now 2000 ms, which trades about 1.4 s of extra response time for fewer cut-off questions. Record a replay set with natural pauses and sweep 1000 / 1500 / 2000 ms to find the lowest value that never cuts you off.
+1. **#28 missed or misclassified objects** (RPN 200): nothing can detect a miss automatically. Record short clips of the rooms the camera will watch, label what is actually there, and measure recall per class at imgsz 480 vs 640 and nano vs small.
+2. **#29 invented objects** (RPN 126): add an automatic check that compares the nouns in each reply with the detected classes, and log a `possible_hallucination` event when they differ. That would bring detection from 7 to about 3.
+3. **#12 background noise false starts** (RPN 72) and **#30 CPU contention** (RPN 72): measure both with the replay set and the two latency logs.
+4. **#13 premature endpointing** (RPN 48): confirm the 2 s setting with a replay set of questions with natural pauses.
 
 ## How to add evidence
 - Unit tests: `pytest -q` (failure modes 2–8, 11 and 16 use fake components to inject each fault).

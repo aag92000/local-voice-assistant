@@ -53,6 +53,8 @@ class Assistant:
         self.speaker = speaker
         self.verbose = verbose
         self._stt_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="stt")
+        # Optional callable returning extra context for each turn, e.g. the current camera view.
+        self.context_provider = None
 
     # ------------------------------------------------------------------ STT
     def transcribe(self, audio: np.ndarray, timer: TurnTimer) -> Optional[str]:
@@ -90,8 +92,15 @@ class Assistant:
         play_thread.start()
 
         cancel = threading.Event()
+        context = None
+        if self.context_provider is not None:
+            try:
+                context = self.context_provider()
+            except Exception as exc:  # noqa: BLE001 - missing context must not block an answer
+                timer.event("context_error")
+                self._log(f"[context] unavailable: {exc}")
         timer.mark("llm_request")
-        tokens_q = self.llm.stream(user_text, cancel)
+        tokens_q = self.llm.stream(user_text, cancel, context) if context else self.llm.stream(user_text, cancel)
         splitter = SentenceSplitter()
         reply_parts: list = []
         sentences_sent = 0

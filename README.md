@@ -50,15 +50,16 @@ The setup script creates a virtual environment, installs everything, downloads t
 
 ## Usage
 
-```powershell
-python -m voice_assistant --text              # type questions: tests Ollama + TTS without the mic
-python -m voice_assistant                     # talk to it (say "goodbye" or press Ctrl+C to stop)
-python -m voice_assistant --save-audio        # also save each utterance to recordings/ for replay
-python -m voice_assistant --replay recordings # feed saved WAVs through the pipeline
-python -m voice_assistant --replay recordings --mute --model qwen2.5:3b   # silent benchmark run
-python -m voice_assistant --list-devices      # pick a mic / speaker, then set them in config.yaml
-python -m voice_assistant --serve             # use an iPad as mic + speaker (see below)
-```
+| Command | What it does |
+|---|---|
+| `python -m voice_assistant --text` | Type questions: tests Ollama + TTS without the mic |
+| `python -m voice_assistant` | Talk to it (say "goodbye" or press Ctrl+C to stop) |
+| `python -m voice_assistant --save-audio` | Also save each utterance to recordings/ for replay |
+| `python -m voice_assistant --replay recordings` | Feed saved WAVs through the pipeline |
+| `python -m voice_assistant --replay recordings --mute --model qwen2.5:3b` | Silent benchmark run |
+| `python -m voice_assistant --list-devices` | Pick a mic / speaker, then set them in config.yaml |
+| `python -m voice_assistant --serve` | Use an iPad as mic + speaker (see below) |
+| `python -m voice_assistant --watch` | Webcam commentary (see Phase 5 below) |
 
 Each turn prints its latency budget:
 
@@ -94,10 +95,10 @@ flowchart LR
     PLAY -- "started / ended acks" --> WS
 ```
 
-**Start the server on the PC**
+**Start the server on the PC** (the install line is only needed once, and is already included in `setup_windows.ps1`)
 
 ```powershell
-python -m pip install -e ".[server]"     # once (already included by setup_windows.ps1)
+python -m pip install -e ".[server]"
 python -m voice_assistant --serve
 ```
 
@@ -119,6 +120,55 @@ If Safari still refuses the microphone, give the iPad a certificate it trusts:
 - **No gaps between sentences:** the PC sends each sentence as soon as it's synthesised, and the iPad queues and plays clips in order.
 - **Measured network cost:** the iPad pings every 5 s and the round-trip time is logged with each turn (`net_rtt_ms`, mode `ipad`). "Playback started" is taken from the iPad's own acknowledgement, so end-to-end latency includes the trip back over Wi-Fi. It is late by about half a round trip, while the uplink of your last words is not included, so the two roughly offset.
 - **Reconnects:** if the Wi-Fi drops, the page reconnects automatically. A new connection takes over any old one immediately, so a dead socket can't lock the iPad out. A second tab or device takes over the conversation and the first one stops retrying.
+
+## Webcam vision (Phase 5)
+
+The camera adds a second input: **webcam → object detection → language-model reasoning**. It is set up for a CPU-only PC: the smallest YOLO26 model, a capped frame rate, and reasoning by the same small text model, which receives a plain description of the scene and never the image itself.
+
+```mermaid
+flowchart LR
+    CAM[Webcam / video file<br/>OpenCV, newest frame only] --> YOLO[YOLO26n + tracker<br/>Ultralytics, CPU]
+    YOLO --> SUM[Scene summary<br/>counts + left/centre/right]
+    SUM --> CHG[Change detector<br/>1 s debounce, 8 s cooldown]
+    CHG -->|watch mode| LLM[Ollama]
+    SUM -->|--vision: context for each question| LLM
+    LLM --> TTS[Piper → speaker]
+```
+
+**Install once**
+
+```powershell
+python -m pip install -e ".[vision]"
+```
+
+The first run downloads `yolo26n.pt` (about 5 MB) automatically.
+
+**Use it**
+
+| Command | What it does |
+|---|---|
+| `python -m voice_assistant --watch` | Speaks when something changes in view |
+| `python -m voice_assistant --watch --show` | Same, with a window showing the detection boxes |
+| `python -m voice_assistant --vision --text` | Type "what do you see?" |
+| `python -m voice_assistant --vision` | Ask by voice |
+| `python -m voice_assistant --vision --serve` | Ask from the iPad; the PC webcam watches |
+| `python -m voice_assistant --watch --camera desk.mp4` | Replay a recorded video instead of the webcam |
+
+**Tune it for your CPU**
+
+```
+python scripts/bench_detector.py --sizes 320 480 640
+```
+
+This measures inference time at each image size. On a 2-core cloud CPU, YOLO26n took about 24 / 37 / 56 ms at 320 / 480 / 640. The default is 480, capped at 8 detections per second, so Whisper and Ollama still get CPU time. Use `vision.ignore_classes` to stop the assistant mentioning furniture.
+
+**How it stays sensible**
+- **The camera never lags.** A separate thread keeps only the newest frame, so a slow detector never works through a backlog and describes the room as it was seconds ago.
+- **No flicker, no chatter.** A change must hold for 1 s before it counts, and comments are at most one per 8 s. Changes that queue up while it is speaking are merged into one comment.
+- **It cannot describe a view it doesn't have.** If the newest frame is older than 2 s, the model is told the camera is unavailable. It is also told never to invent objects that aren't in the list.
+- **The camera view is not remembered.** It is given to the model fresh for each question and never stored in the conversation history, so old views can't contradict the current one.
+
+Per-event latency (detection time and fps, debounce, LLM time to first token, TTS, end to end) is logged to `logs/vision_latency.csv`.
 
 ## Configuration
 
@@ -171,6 +221,7 @@ faster-whisper uses an NVIDIA GPU automatically if CUDA 12 cuBLAS and cuDNN 9 li
 - [x] Phase 2: per-stage latency budget, CSV logging, plots
 - [x] Phase 3: timeouts, fallbacks, replay mode, FMEA with tests
 - [x] Phase 4: iPad / browser client over HTTPS WebSockets, with network RTT in the latency budget
+- [x] Phase 5: webcam vision (YOLO26 + tracking), spoken scene commentary, camera context for questions
 - [ ] Barge-in: stop speaking when the user starts talking
 - [ ] `docs/RESULTS.md` with benchmark results
 
@@ -180,6 +231,8 @@ faster-whisper uses an NVIDIA GPU automatically if CUDA 12 cuBLAS and cuDNN 9 li
 src/voice_assistant/
   __main__.py     CLI: live / text / replay / serve modes
   server.py       Phase 4: FastAPI WebSocket server, remote speaker, self-signed HTTPS
+  vision.py       Phase 5: camera thread, YOLO adapter, scene summary, change detector
+  watch.py        Phase 5: spoken commentary loop and vision latency log
   web/index.html  Phase 4: iPad / browser client (mic capture, playback, latency display)
   pipeline.py     turn orchestration, threads, timeouts, fallbacks
   audio_io.py     microphone capture with endpointing, playback, WAV helpers
@@ -191,6 +244,7 @@ src/voice_assistant/
   latency.py      per-turn timing marks and CSV logger
   config.py       typed config loader
 scripts/plot_latency.py   latency budget chart + P50/P95 table
+scripts/bench_detector.py YOLO speed per model and image size on this PC
 docs/FMEA.md              failure modes and effects analysis
 tests/                    unit and failure-injection tests
 ```

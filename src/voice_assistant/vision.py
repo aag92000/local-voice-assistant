@@ -1,0 +1,405 @@
+"""Phase 5: webcam -> object detection -> language-model reasoning.
+
+    python -m voice_assistant --watch            # spoken commentary when the scene changes
+    python -m voice_assistant --vision --text    # ask questions; answers use the camera view
+    python -m voice_assistant --vision           # same, by voice
+
+Design: the detector is fast and runs continuously; the language model is slow and
+is only asked when something changes (or when you ask a question). Between them sits
+a plain-text scene summary, so the model never sees pixels, boxes or confidences.
+
+    camera thread  : keeps only the newest frame (no stale backlog)
+    vision thread  : YOLO + tracking on the newest frame, at most `max_fps`
+                     -> SceneSnapshot (counts, positions)  -> ChangeDetector -> events
+    main thread    : turns events / questions into prompts for the existing pipeline
+"""
+from __future__ import annotations
+
+import queue
+import threading
+import time
+from dataclasses import dataclass
+from typing import Callable, Dict, List, Optional, Sequence, Tuple
+
+from .config import VisionConfig
+
+
+# --------------------------------------------------------------------------- data
+@dataclass
+class Detection:
+    name: str
+    conf: float
+    box: Tuple[float, float, float, float]    # x1, y1, x2, y2 in pixels
+    track_id: Optional[int] = None
+
+
+@dataclass
+class SceneSnapshot:
+    counts: Dict[str, int]
+    objects: List[dict]                        # [{"name", "id", "position", "size"}]
+    frame_time: float                          # perf_counter() when the frame was captured
+    infer_ms: float
+    status: str = "ok"                         # ok | camera_lost | no_frames_yet
+
+
+@dataclass
+class SceneEvent:
+    kind: str                                  # change | camera_lost | camera_restored
+    before: Dict[str, int]
+    after: Dict[str, int]
+    first_seen: float                          # frame time when the change first appeared
+    confirmed: float                           # when the debounce accepted it
+    infer_ms: float = 0.0
+
+    def describe(self) -> str:
+        if self.kind == "camera_lost":
+            return "The camera feed has stopped."
+        if self.kind == "camera_restored":
+            return "The camera feed is back."
+        parts = []
+        for name in sorted(set(self.before) | set(self.after)):
+            b, a = self.before.get(name, 0), self.after.get(name, 0)
+            if a > b:
+                parts.append(f"{a - b} more {plural(name, a - b)} ({a} now)")
+            elif a < b:
+                parts.append(f"{b - a} fewer {plural(name, b - a)} ({a} now)")
+        return "; ".join(parts) or "no change"
+
+
+# --------------------------------------------------------------------------- summarising
+def plural(name: str, n: int) -> str:
+    if n == 1:
+        return name
+    if name == "person":
+        return "people"
+    if name.endswith(("s", "sh", "ch", "x")):
+        return name + "es"
+    return name + "s"
+
+
+def position_of(box, width: int) -> str:
+    cx = (box[0] + box[2]) / 2
+    if cx < width / 3:
+        return "left"
+    if cx > 2 * width / 3:
+        return "right"
+    return "centre"
+
+
+def size_of(box, width: int, height: int) -> str:
+    area = max(0.0, (box[2] - box[0]) * (box[3] - box[1])) / max(1, width * height)
+    return "large" if area > 0.25 else "small" if area < 0.02 else "medium"
+
+
+def summarise(detections: Sequence[Detection], width: int, height: int, frame_time: float,
+              infer_ms: float, min_conf: float = 0.5, ignore: Sequence[str] = ()) -> SceneSnapshot:
+    """Turn raw detections into counts plus a light description of each object."""
+    counts: Dict[str, int] = {}
+    objects: List[dict] = []
+    for d in detections:
+        if d.conf < min_conf or d.name in ignore:
+            continue
+        counts[d.name] = counts.get(d.name, 0) + 1
+        objects.append({"name": d.name, "id": d.track_id,
+                        "position": position_of(d.box, width), "size": size_of(d.box, width, height)})
+    return SceneSnapshot(counts=counts, objects=objects, frame_time=frame_time, infer_ms=infer_ms)
+
+
+def describe_scene(snap: Optional[SceneSnapshot], now: float, stale_after_s: float) -> str:
+    """The text the language model receives about the current view."""
+    if snap is None or snap.status == "no_frames_yet":
+        return "The camera has not produced a picture yet."
+    if snap.status == "camera_lost" or now - snap.frame_time > stale_after_s:
+        return "The camera view is currently unavailable, so you cannot see anything right now."
+    if not snap.counts:
+        return "The camera sees no recognisable objects."
+    by_name: Dict[str, List[str]] = {}
+    for o in snap.objects:
+        by_name.setdefault(o["name"], []).append(o["position"])
+    parts = []
+    for name in sorted(by_name, key=lambda n: (-len(by_name[n]), n)):
+        where = sorted(set(by_name[name]), key=["left", "centre", "right"].index)
+        parts.append(f"{len(by_name[name])} {plural(name, len(by_name[name]))} ({', '.join(where)})")
+    return "The camera currently sees: " + "; ".join(parts) + "."
+
+
+# --------------------------------------------------------------------------- change detection
+class ChangeDetector:
+    """Reports a change only when it has held for `debounce_s` (stops flicker),
+    and no more often than every `min_interval_s` (stops chatter)."""
+
+    def __init__(self, debounce_s: float = 1.0, min_interval_s: float = 8.0):
+        self.debounce_s = debounce_s
+        self.min_interval_s = min_interval_s
+        self.stable: Optional[Dict[str, int]] = None
+        self._candidate: Optional[Dict[str, int]] = None
+        self._candidate_since = 0.0
+        self._last_event = -1e9
+
+    def update(self, counts: Dict[str, int], t: float, infer_ms: float = 0.0) -> Optional[SceneEvent]:
+        if self.stable is None:                     # first picture: becomes the baseline silently
+            self.stable = dict(counts)
+            return None
+        if counts == self.stable:
+            self._candidate = None
+            return None
+        if counts != self._candidate:
+            self._candidate = dict(counts)
+            self._candidate_since = t
+            return None
+        if t - self._candidate_since < self.debounce_s or t - self._last_event < self.min_interval_s:
+            return None
+        event = SceneEvent("change", self.stable, dict(counts), self._candidate_since, t, infer_ms)
+        self.stable = dict(counts)
+        self._candidate = None
+        self._last_event = t
+        return event
+
+
+# --------------------------------------------------------------------------- camera
+def _open_capture(source):
+    import cv2
+
+    if isinstance(source, int) or (isinstance(source, str) and source.isdigit()):
+        index = int(source)
+        cap = cv2.VideoCapture(index, cv2.CAP_DSHOW) if hasattr(cv2, "CAP_DSHOW") and _is_windows() \
+            else cv2.VideoCapture(index)
+    else:
+        cap = cv2.VideoCapture(str(source))
+    return cap
+
+
+def _is_windows() -> bool:
+    import os
+
+    return os.name == "nt"
+
+
+class FrameSource:
+    """Reads frames on its own thread and keeps only the newest one.
+
+    Without this, a slow detector would work through the camera's buffered backlog and
+    describe the room as it was seconds ago. For a video file it plays at the file's
+    own speed, so replay timing matches real time.
+    """
+
+    def __init__(self, source, reconnect_s: float = 2.0, opener: Callable = _open_capture):
+        self.source = source
+        self.is_file = not (isinstance(source, int) or str(source).isdigit())
+        self.reconnect_s = reconnect_s
+        self._opener = opener
+        self._lock = threading.Lock()
+        self._frame = None
+        self._frame_time = 0.0
+        self._seq = 0
+        self.connected = False
+        self.ended = False                           # video file finished
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, daemon=True, name="camera")
+
+    def start(self) -> "FrameSource":
+        self._thread.start()
+        return self
+
+    def stop(self) -> None:
+        self._stop.set()
+
+    def latest(self):
+        """Returns (seq, frame, frame_time); seq goes up with every new frame."""
+        with self._lock:
+            return self._seq, self._frame, self._frame_time
+
+    def _run(self) -> None:
+        while not self._stop.is_set():
+            cap = self._opener(self.source)
+            if cap is None or not cap.isOpened():
+                self.connected = False
+                if self.is_file:
+                    print(f"[vision] cannot open video file: {self.source}")
+                    self.ended = True
+                    return
+                self._stop.wait(self.reconnect_s)
+                continue
+            fps = cap.get(5) if self.is_file else 0       # 5 = CAP_PROP_FPS
+            period = 1.0 / fps if fps and fps > 1 else 0.0
+            self.connected = True
+            next_t = time.perf_counter()
+            while not self._stop.is_set():
+                ok, frame = cap.read()
+                if not ok:
+                    break
+                with self._lock:
+                    self._frame = frame
+                    self._frame_time = time.perf_counter()
+                    self._seq += 1
+                if period:
+                    next_t += period
+                    self._stop.wait(max(0.0, next_t - time.perf_counter()))
+            cap.release()
+            self.connected = False
+            if self.is_file:
+                self.ended = True
+                return
+            self._stop.wait(self.reconnect_s)       # camera unplugged or taken: retry
+
+
+# --------------------------------------------------------------------------- detector
+class YoloDetector:
+    """Ultralytics YOLO with tracking, on the CPU unless told otherwise."""
+
+    def __init__(self, cfg: VisionConfig):
+        from ultralytics import YOLO
+
+        self.cfg = cfg
+        self.model = YOLO(cfg.model)                 # downloads yolo26n.pt on first use
+        self.annotated = None
+
+    def detect(self, frame) -> List[Detection]:
+        result = self.model.track(frame, persist=True, verbose=False, imgsz=self.cfg.imgsz,
+                                  conf=self.cfg.min_conf, device=self.cfg.device)[0]
+        if self.cfg.show_window:
+            self.annotated = result.plot()
+        boxes = result.boxes
+        if boxes is None or len(boxes) == 0:
+            return []
+        ids = boxes.id.tolist() if boxes.id is not None else [None] * len(boxes)
+        return [Detection(result.names[int(c)], float(p), tuple(float(v) for v in b),
+                          int(i) if i is not None else None)
+                for c, p, b, i in zip(boxes.cls.tolist(), boxes.conf.tolist(), boxes.xyxy.tolist(), ids)]
+
+
+def parse_source(value):
+    """'0' -> webcam 0; anything else is a video file path."""
+    if isinstance(value, int):
+        return value
+    return int(value) if str(value).isdigit() else str(value)
+
+
+def vision_context(watcher: "VisionWatcher") -> str:
+    """Per-turn context for questions asked while the camera is on."""
+    return ("You are connected to a camera and can see the scene described below. Use it only when "
+            "the question is about what you can see, and never invent objects that are not listed. "
+            + watcher.describe())
+
+
+def start_vision(cfg: VisionConfig, wait_s: float = 6.0, verbose: bool = True) -> "VisionWatcher":
+    """Open the camera (or video file), load YOLO and start watching."""
+    detector = YoloDetector(cfg)
+    watcher = VisionWatcher(cfg, FrameSource(parse_source(cfg.source)), detector, verbose=verbose).start()
+    deadline = time.perf_counter() + wait_s
+    while time.perf_counter() < deadline and watcher.snapshot() is None and not watcher.source.ended:
+        time.sleep(0.1)
+    if verbose:
+        if watcher.snapshot() is None:
+            print(f"[vision] WARNING: no picture from camera source {cfg.source!r} yet. Is the webcam "
+                  f"connected and not in use by another app (Teams, Zoom, Camera)? Still trying...")
+        else:
+            snap = watcher.snapshot()
+            print(f"[vision] {cfg.model} on {cfg.device}, imgsz {cfg.imgsz}: first frame took "
+                  f"{snap.infer_ms:.0f} ms. {watcher.describe()}")
+    return watcher
+
+
+# --------------------------------------------------------------------------- watcher
+class VisionWatcher:
+    """Runs detection continuously and publishes the latest scene plus change events."""
+
+    def __init__(self, cfg: VisionConfig, source: FrameSource, detector, verbose: bool = True):
+        self.cfg = cfg
+        self.source = source
+        self.detector = detector
+        self.verbose = verbose
+        self.events: "queue.Queue[SceneEvent]" = queue.Queue()
+        self.changes = ChangeDetector(cfg.debounce_s, cfg.min_event_interval_s)
+        self._lock = threading.Lock()
+        self._snapshot: Optional[SceneSnapshot] = None
+        self.fps = 0.0
+        self.errors = 0
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, daemon=True, name="vision")
+        self._camera_ok = None
+
+    def start(self) -> "VisionWatcher":
+        self.source.start()
+        self._thread.start()
+        return self
+
+    def stop(self) -> None:
+        self._stop.set()
+        self.source.stop()
+
+    @property
+    def finished(self) -> bool:
+        """True when replaying a file that has ended and every frame has been processed."""
+        return self.source.ended and not self._thread.is_alive()
+
+    def snapshot(self) -> Optional[SceneSnapshot]:
+        with self._lock:
+            return self._snapshot
+
+    def describe(self) -> str:
+        return describe_scene(self.snapshot(), time.perf_counter(), self.cfg.stale_after_s)
+
+    def _camera_status(self, ok: bool, now: float) -> None:
+        if self._camera_ok is None:
+            # Nothing to report until the camera has produced its first picture: a slow start
+            # is not a "lost" camera, and the first frame is not a "restored" one.
+            if ok:
+                self._camera_ok = True
+            return
+        if ok != self._camera_ok:
+            self._camera_ok = ok
+            self.events.put(SceneEvent("camera_restored" if ok else "camera_lost", {}, {}, now, now))
+            if not ok:
+                with self._lock:
+                    if self._snapshot is not None:
+                        self._snapshot.status = "camera_lost"
+
+    def _run(self) -> None:
+        last_seq = -1
+        min_period = 1.0 / self.cfg.max_fps if self.cfg.max_fps > 0 else 0.0
+        while not self._stop.is_set():
+            started = time.perf_counter()
+            seq, frame, frame_time = self.source.latest()
+            stale = frame is None or started - frame_time > self.cfg.stale_after_s
+            if self.source.ended and seq == last_seq:
+                return
+            self._camera_status(not stale, started)
+            if frame is None or seq == last_seq:
+                self._stop.wait(0.01)
+                continue
+            last_seq = seq
+            try:
+                t0 = time.perf_counter()
+                dets = self.detector.detect(frame)
+                infer_ms = (time.perf_counter() - t0) * 1000
+            except Exception as exc:  # noqa: BLE001 - one bad frame must not stop vision
+                self.errors += 1
+                if self.verbose and self.errors <= 3:
+                    print(f"[vision] detection failed on a frame: {exc!r}")
+                continue
+            h, w = frame.shape[:2]
+            snap = summarise(dets, w, h, frame_time, infer_ms, self.cfg.min_conf, self.cfg.ignore_classes)
+            with self._lock:
+                self._snapshot = snap
+            event = self.changes.update(snap.counts, frame_time, infer_ms)
+            if event is not None:
+                self.events.put(event)
+            if self.cfg.show_window:
+                self._show()
+            elapsed = time.perf_counter() - started
+            self.fps = 0.9 * self.fps + 0.1 * (1.0 / max(elapsed, 1e-3)) if self.fps else 1.0 / max(elapsed, 1e-3)
+            if min_period > elapsed:
+                self._stop.wait(min_period - elapsed)
+
+    def _show(self) -> None:
+        img = getattr(self.detector, "annotated", None)
+        if img is None:
+            return
+        try:
+            import cv2
+
+            cv2.imshow("Voice assistant - camera", img)
+            cv2.waitKey(1)
+        except Exception:  # noqa: BLE001 - headless OpenCV builds have no window support
+            self.cfg.show_window = False

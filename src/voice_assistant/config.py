@@ -75,6 +75,25 @@ class ServerConfig:
 
 
 @dataclass
+class VisionConfig:
+    source: Any = 0
+    model: str = "yolo26n.pt"
+    device: str = "cpu"
+    imgsz: int = 480
+    max_fps: float = 8
+    min_conf: float = 0.5
+    ignore_classes: list = field(default_factory=list)
+    debounce_s: float = 1.0
+    min_event_interval_s: float = 8
+    stale_after_s: float = 2.0
+    show_window: bool = False
+    latency_csv: str = "logs/vision_latency.csv"
+    commentary_prompt: str = (
+        "You narrate what a camera in the user's home sees. You are told what changed and what "
+        "is in view. Reply with one short, natural spoken sentence. Never use markdown.")
+
+
+@dataclass
 class LoggingConfig:
     latency_csv: str = "logs/latency.csv"
     save_utterances: bool = False
@@ -90,6 +109,7 @@ class Config:
     tts: TtsConfig = field(default_factory=TtsConfig)
     fallback_phrases: FallbackPhrases = field(default_factory=FallbackPhrases)
     server: ServerConfig = field(default_factory=ServerConfig)
+    vision: VisionConfig = field(default_factory=VisionConfig)
     logging: LoggingConfig = field(default_factory=LoggingConfig)
 
 
