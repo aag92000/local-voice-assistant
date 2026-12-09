@@ -100,6 +100,12 @@ class VisionConfig:
     ipad_width: int = 640
     ipad_jpeg_quality: float = 0.7
     ipad_facing: str = "environment"
+    camera_rules: str = (
+        "Some questions begin with 'Camera (object detector):' and a list. That list is everything the "
+        "camera can see. If the question is about the view, answer in a full spoken sentence starting "
+        "'I can see', naming only listed objects with their exact counts in words. If asked about "
+        "something not listed, say you can't see it. The camera can't see actions, poses, clothing or "
+        "anything else; if asked, say you can't tell that from the camera.")
     commentary: str = "template"          # template = sentences built in code; llm = written by the model
     commentary_max_tokens: int = 24
     commentary_prompt: str = (

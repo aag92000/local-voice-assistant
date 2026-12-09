@@ -462,10 +462,19 @@ def is_ipad_source(value) -> bool:
 
 
 def camera_context_text(scene: str) -> str:
-    """The camera rules and detector results added to a question while the camera is on."""
-    return ("Camera (object detector): " + scene + " Use this only if asked what you can see. Then name "
-            "only these objects, with these counts. You cannot see actions, poses or anything else; "
-            "if asked, say you can't tell.")
+    """What is added to a question while the camera is on: the detector results only. The rules for
+    using them are in the system prompt (with_camera_rules), which stays cached between questions."""
+    return "Camera (object detector): " + scene
+
+
+def with_camera_rules(llm_cfg, vision_cfg):
+    """The question model's settings while the camera is on: camera rules appended to the system
+    prompt, and the camera temperature (0). Ollama caches the system prompt, so the rules cost
+    nothing per question; in the question itself they would be re-read every time (~26 tokens/s)."""
+    import dataclasses
+
+    return dataclasses.replace(llm_cfg, system_prompt=llm_cfg.system_prompt.strip() + "\n"
+                               + vision_cfg.camera_rules.strip(), temperature=vision_cfg.llm_temperature)
 
 
 def vision_context(watcher: "VisionWatcher", snap: Optional["SceneSnapshot"] = None) -> str:

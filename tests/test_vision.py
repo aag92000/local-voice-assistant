@@ -324,7 +324,20 @@ def test_questions_get_the_current_view_as_context():
     assistant.respond("What do you see?", t)
     w.stop()
     assert llm.last_prompt == "What do you see?"
-    assert "2 people" in llm.last_context and "name only these objects" in llm.last_context
+    assert llm.last_context == "Camera (object detector): The camera currently sees: 2 people (left, centre)."
+
+
+def test_camera_rules_are_in_the_cached_system_prompt():
+    from voice_assistant.vision import camera_context_text, with_camera_rules
+
+    cfg = Config()
+    llm = with_camera_rules(cfg.llm, cfg.vision)
+    assert llm.system_prompt.startswith(cfg.llm.system_prompt.strip())
+    assert "full spoken sentence starting 'I can see'" in llm.system_prompt
+    assert "say you can't see it" in llm.system_prompt and llm.temperature == 0
+    assert cfg.llm.temperature == 0.3                               # the original settings are untouched
+    # Per question, only the detector results are added: short, so little to re-read.
+    assert len(camera_context_text("The camera currently sees: 1 cup (left).")) < 80
 
 
 def test_context_is_not_stored_in_conversation_history():

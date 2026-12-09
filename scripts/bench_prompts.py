@@ -35,8 +35,8 @@ from voice_assistant import __version__  # noqa: E402
 from voice_assistant.config import load_config  # noqa: E402
 from voice_assistant.grounding import GroundingCheck  # noqa: E402
 from voice_assistant.llm import OllamaChat, done_from  # noqa: E402
-from voice_assistant.vision import SceneEvent, camera_context_text, plural  # noqa: E402
-from voice_assistant.watch import commentary_llm_config, commentary_prompt  # noqa: E402
+from voice_assistant.vision import SceneEvent, camera_context_text, plural, with_camera_rules  # noqa: E402
+from voice_assistant.watch import comment_text, commentary_llm_config, commentary_prompt  # noqa: E402
 
 # ----------------------------------------------------------------------------- the 0.3.2 prompts
 OLD_SYSTEM = ("You are a helpful voice assistant running entirely on the user's own computer. "
@@ -123,7 +123,8 @@ def cases():
 # ----------------------------------------------------------------------------- requests
 def build(variant: str, kind: str, item, cfg):
     """Messages, options and grounding check for one request in one prompt version."""
-    llm, cam_t = cfg.llm, cfg.vision.llm_temperature
+    # The current version runs with the camera on: camera rules in the system prompt for every question.
+    llm, cam_t = with_camera_rules(cfg.llm, cfg.vision), cfg.vision.llm_temperature
     if kind == "comment":
         before, after = item
         event = SceneEvent("change", before, after, 0, 0)
@@ -133,6 +134,8 @@ def build(variant: str, kind: str, item, cfg):
                     {"role": "user", "content": f"What changed: {event.describe()}\n"
                                                 f"What is in view now: {scene_text(after)}"}]
             return msgs, {"temperature": cam_t, "num_predict": 40, "seed": 42}, check
+        if cfg.vision.commentary != "llm":
+            return None, comment_text(event), check            # template comment: no model request
         c = commentary_llm_config(cfg)
         msgs = OllamaChat_messages(c, commentary_prompt(event), None, [])
         return msgs, {**options(c), "temperature": cam_t}, check
@@ -150,8 +153,9 @@ def build(variant: str, kind: str, item, cfg):
     if variant == "old":
         msgs = [{"role": "system", "content": OLD_SYSTEM}] + history_msgs(6) + [{"role": "user", "content": question}]
         return msgs, {"temperature": 0.3, "num_predict": 200, "seed": 42}, None
+    # Same system prompt as camera questions (so Ollama's cache is shared), ordinary temperature.
     msgs = OllamaChat_messages(llm, question, None, history_msgs(6))
-    return msgs, options(llm), None
+    return msgs, {**options(llm), "temperature": cfg.llm.temperature}, None
 
 
 def history_msgs(turns: int):
@@ -236,7 +240,12 @@ def main(argv=None) -> int:
             for r in range(args.repeats):
                 for kind, idx, item in plan:
                     msgs, opts, check = build(variant, kind, item, cfg)
-                    res = run_one(client, model, msgs, opts)
+                    if msgs is None:                           # template comment: opts holds the text
+                        res = {"ttft_ms": 0.0, "total_ms": 0.0, "prompt_tokens": 0, "prompt_ms": 0.0,
+                               "load_ms": 0.0, "gen_tokens": 0, "gen_tok_per_s": None, "reply": opts}
+                        msgs, opts = [], {"num_ctx": "template"}
+                    else:
+                        res = run_one(client, model, msgs, opts)
                     problems = check_reply(check, res["reply"])
                     words = len(res["reply"].split())
                     row = {"timestamp": datetime.now().isoformat(timespec="seconds"),

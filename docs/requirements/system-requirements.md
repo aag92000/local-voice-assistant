@@ -2,13 +2,13 @@
 
 As of 9 December 2026 · Owner: Agish George · Exported from the requirements doc; parents are in [stakeholder-requirements.md](stakeholder-requirements.md).
 
-69 system requirements allocate the 36 stakeholder requirements and 6 design constraints to eight parts of the tool. Against version 0.3.5, 65 are met, 1 is partly met, 2 are not met and 1 is not measured.
+70 system requirements allocate the 36 stakeholder requirements and 6 design constraints to eight parts of the tool. Against version 0.3.6, 65 are met, 1 is partly met, 2 are not met and 2 are not measured.
 
 ## How to read
 
-Each system requirement states what the tool must do in measurable terms, using the values in config.yaml for version 0.3.5.
+Each system requirement states what the tool must do in measurable terms, using the values in config.yaml for version 0.3.6.
 
-- **ID:** SyR-01 to SyR-69, grouped by the part of the tool that implements them. The parts are shown in [docs/architecture.md](../architecture.md).
+- **ID:** SyR-01 to SyR-70, grouped by the part of the tool that implements them. The parts are shown in [docs/architecture.md](../architecture.md).
 - **Parent:** the stakeholder requirements (StR) or design constraints (C) the requirement serves. "Added" marks the 6 requirements introduced by design with no stakeholder parent; the reason for each is given below.
 - **Verification:** Test (unit or integration test in the repository), Log (analysis of measured runs), Inspection (code, config or documents) or Demonstration (run on the owner's PC and iPad).
 - **Status:** against version 0.3.1. A system requirement can be met while its stakeholder parent is not; for example, the 10 s speech-recognition timeout works as specified, yet questions are still lost (StR-09).
@@ -45,6 +45,7 @@ SyR-09 is not measured because utterance length is not yet logged (see SyR-58).
 | SyR-18 | If the model has produced no text 30 s after the end of the question, then the system shall apologise, cancel the request and return to listening. | StR-34 | Test | Met |
 | SyR-19 | If the model stops producing text for 10 s after it has started, then the system shall say that it lost its train of thought and return to listening. | StR-34 | Test | Met |
 | SyR-20 | The system shall use temperature 0 and seed 42 for every answer or comment that includes camera context, and temperature 0.3 otherwise. | StR-23, C-06 | Test | Met |
+| SyR-70 | While the camera is on, the system shall instruct the model in its system prompt to answer questions about the view in a full spoken sentence starting "I can see", naming only the listed objects with their counts in words, and to say it can't see anything that isn't listed. | StR-06, StR-17, StR-23 | Test; Log | Not measured |
 
 ## Speech output
 
@@ -157,7 +158,7 @@ Every stakeholder requirement and design constraint is covered by at least one s
 | StR-03 | Code on GitHub | SyR-62 |
 | StR-04 | Update with git pull | SyR-62 |
 | StR-05 | Windows install | SyR-62 |
-| StR-06 | Spoken questions and answers | SyR-01, 13, 21 |
+| StR-06 | Spoken questions and answers | SyR-01, 13, 21, 70 |
 | StR-07 | Complete question captured | SyR-02, 03 |
 | StR-08 | Holding phrase only after 10 s | SyR-17 |
 | StR-09 | Understood first time | SyR-06, 08, 09, 10, 58 |
@@ -168,13 +169,13 @@ Every stakeholder requirement and design constraint is covered by at least one s
 | StR-14 | Reply text on the iPad | SyR-12, 28 |
 | StR-15 | Connection takeover | SyR-29 |
 | StR-16 | Encrypted Wi-Fi link | SyR-24 |
-| StR-17 | Detect objects and answer | SyR-35, 42 |
+| StR-17 | Detect objects and answer | SyR-35, 42, 70 |
 | StR-18 | Choice of camera source | SyR-32 |
 | StR-19 | Comment on scene changes | SyR-40, 51, 69 |
 | StR-20 | No repeated comments | SyR-37, 38, 39, 40, 41, 44 |
 | StR-21 | Camera does not slow answers | SyR-27, 36 |
 | StR-22 | Prompt, current comments | SyR-16, 33, 40, 69 |
-| StR-23 | Only detected objects | SyR-20, 45, 46, 47, 50, 51, 68, 69 |
+| StR-23 | Only detected objects | SyR-20, 45, 46, 47, 50, 51, 68, 69, 70 |
 | StR-24 | Retry once | SyR-49 |
 | StR-25 | Hallucination message | SyR-49 |
 | StR-26 | Failed sentences not shown or spoken | SyR-48 |

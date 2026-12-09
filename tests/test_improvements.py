@@ -114,7 +114,7 @@ def test_new_defaults():
 # ------------------------------------------------------------------ tracking and comparison
 def test_build_label_is_logged(tmp_path):
     label = build_label(load_config(ROOT / "config.yaml"))
-    assert label.startswith("0.3.5") and "llm=llama3.2:3b ctx=2048" in label and "stt=base.en" in label
+    assert label.startswith("0.3.6") and "llm=llama3.2:3b ctx=2048" in label and "stt=base.en" in label
     LatencyLogger(tmp_path / "l.csv", "s", "l", "t", build=label).write(TurnTimer(turn=1))
     VisionLatencyLogger(str(tmp_path / "v.csv"), "m", 480, build=label).write(
         SceneEvent("camera_lost", {}, {}, 0, 0), TurnTimer(turn=1), 0)

@@ -46,6 +46,17 @@ hysteresis per tracked object, a 4 s absence hold, and no comment when a change 
 within 30 s. Expect far fewer comments per session. "Gone" comments arrive about 4 s later by design, so
 `total` for those events rises. Suppressed flickers are counted as `flicker_suppressed` in /metrics.
 
+## Changes in 0.3.6 (full-sentence camera answers)
+
+- Camera answers are asked for as a full spoken sentence starting "I can see", naming only the listed objects with
+  their counts in words, and "I can't see a dog" for anything not listed (0.3.4 gave "2 cups, 1 person" and
+  "No, I can't tell.").
+- The camera rules moved from the question into the system prompt (`vision.camera_rules`, added when the camera is
+  on). The system prompt is the same for every question and stays in Ollama's cache, so only the detector results
+  and the question are read afresh: about 40 tokens instead of about 85, roughly 1.5 s instead of 3 s with 3b.
+- `bench_prompts.py` now runs camera and general questions with the camera rules in the system prompt, as the
+  assistant does with the camera on, and records template comments without a model request.
+
 ## Changes in 0.3.5 (template comments)
 
 Scene comments are now built in code from the detector's counts, without the language model (`vision.commentary: template`,
