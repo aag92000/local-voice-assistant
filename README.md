@@ -42,8 +42,8 @@ The diagram above is the voice path only. The full set, including the iPad link,
 | Document | What it holds |
 | --- | --- |
 | [docs/architecture.md](docs/architecture.md) | System context, function-to-tool mapping, voice, iPad link, vision, grounding and timing diagrams |
-| [docs/requirements/stakeholder-requirements.md](docs/requirements/stakeholder-requirements.md) | 37 stakeholder requirements and 6 design constraints, with status against 0.3.1 |
-| [docs/requirements/system-requirements.md](docs/requirements/system-requirements.md) | 71 system requirements traced to their stakeholder parents |
+| [docs/requirements/stakeholder-requirements.md](docs/requirements/stakeholder-requirements.md) | 39 stakeholder requirements and 6 design constraints, with status against 0.3.1 |
+| [docs/requirements/system-requirements.md](docs/requirements/system-requirements.md) | 75 system requirements traced to their stakeholder parents |
 | [docs/FMEA.md](docs/FMEA.md) | Failure modes and effects analysis with risk priority numbers |
 | [docs/perf/README.md](docs/perf/README.md) | Latency baseline and results by version |
 
@@ -247,6 +247,25 @@ This measures inference time at each image size. On a 2-core cloud CPU, YOLO26n 
 
 Per-event latency (detection time and fps, debounce, LLM time to first token, TTS, end to end) is logged to `logs/vision_latency.csv`.
 
+## Recognising the people in your home (0.4.0)
+
+The camera can tell the people in your home apart: comments say "Dad appeared." instead of "A person appeared.", camera answers say "I can see Dad and one other person.", and the camera window shows each recognised person's name on their box.
+
+**Add people from the iPad.** Open the assistant page on the iPad and tap **People**. Type a name, choose 5–20 photos of that person from the photo library (face clearly visible, ideally one person per photo, different days and lighting), and tap **Add photos**. The page reports how many photos were used; photos without a usable face are skipped. Repeat for each person. The first time, the PC downloads the two OpenCV face models (about 37 MB) into `models/`.
+
+**How it works.** When YOLO finds a person, OpenCV's YuNet looks for a face inside their box and OpenCV's SFace turns it into a fingerprint of 128 numbers, which is compared with the enrolled people. A name is given only if the match is close enough (`faces.match_threshold`) and clearly better than the next person (`faces.margin`); otherwise the person stays "not recognised", because a wrong name is worse than none. Each tracked person is checked when they appear, then every 2 s while unknown and every 10 s once named, at most two faces per frame, so recognition adds little to the camera loop. A face needs to be reasonably front-on and big enough: someone facing away, or far from the camera, stays unrecognised.
+
+**Privacy.** Photos are never stored: the PC keeps only the fingerprints, in `faces/gallery.npz`, which (like `models/`) is excluded from git. Log files write "known person" instead of names (`faces.log_names: false`). To remove someone, tap **Delete** next to their name on the iPad, or run:
+
+| Command | What it does |
+|---|---|
+| `python scripts/faces.py list` | Who is enrolled, and with how many photos |
+| `python scripts/faces.py delete Dad` | Removes everything stored for that person |
+| `python scripts/faces.py delete-all` | Removes all face data |
+| `python scripts/faces.py add Dad C:\path\to\photos` | Adds every photo in a folder on the PC |
+
+Ask everyone, or a parent for children, before adding them.
+
 ## Configuration
 
 Everything is in [`config.yaml`](config.yaml): model choices, VAD sensitivity, every timeout, the system prompt and the fallback phrases. Version it alongside the code, because a config or prompt change can alter behaviour as much as a code change.
@@ -310,6 +329,7 @@ faster-whisper uses an NVIDIA GPU automatically if CUDA 12 cuBLAS and cuDNN 9 li
 - [x] 0.3.6: camera answers as full sentences ("I can see two cups and one person."); camera rules in the cached system prompt
 - [x] 0.3.7: camera window on the PC with boxes and class names (green counted, grey below threshold), on by default
 - [x] 0.3.8: camera rules only for questions about the camera; tighter camera-question test; iPad comments shown once
+- [x] 0.4.0: recognises enrolled household members (OpenCV YuNet + SFace); enrol from iPad photos; logs say "known person"
 - [ ] Barge-in: stop speaking when the user starts talking
 - [ ] `docs/RESULTS.md` with benchmark results
 
@@ -334,6 +354,7 @@ src/voice_assistant/
 scripts/plot_latency.py   latency budget chart + P50/P95 table
 scripts/bench_detector.py YOLO speed per model and image size on this PC
 scripts/bench_prompts.py   language model prompts: old against new, per model
+scripts/faces.py           list, add or delete the people the camera recognises
 docs/FMEA.md              failure modes and effects analysis
 tests/                    unit and failure-injection tests
 ```

@@ -52,6 +52,8 @@ class SceneEvent:
     confirmed: float                           # when the debounce accepted it
     infer_ms: float = 0.0
     frame: dict = field(default_factory=dict)  # timing of the frame that confirmed it (FrameTiming)
+    names_before: tuple = ()                   # recognised people in view before / after (faces.py)
+    names_after: tuple = ()
 
     def describe(self) -> str:
         if self.kind == "camera_lost":
@@ -161,6 +163,24 @@ def summarise(detections: Sequence[Detection], width: int, height: int, frame_ti
     return SceneSnapshot(counts=counts, objects=objects, frame_time=frame_time, infer_ms=infer_ms)
 
 
+def known_names(snap: Optional["SceneSnapshot"]) -> tuple:
+    """Names of the recognised people in a snapshot, sorted (empty if nobody is recognised)."""
+    if snap is None:
+        return ()
+    return tuple(sorted({o["who"] for o in snap.objects if o.get("name") == "person" and o.get("who")}))
+
+
+def _people_phrase(n: int, where: List[str], names: Sequence[str]) -> str:
+    """'2 people (left, centre)', or with names: '2 people: Dad and one person not recognised (left, centre)'."""
+    head = f"{n} {plural('person', n)}"
+    names = list(names)[:n]
+    if names:
+        rest = n - len(names)
+        who = names + ([f"{rest} {plural('person', rest)} not recognised"] if rest else [])
+        head += ": " + (who[0] if len(who) == 1 else ", ".join(who[:-1]) + " and " + who[-1])
+    return f"{head} ({', '.join(where)})"
+
+
 def describe_scene(snap: Optional[SceneSnapshot], now: float, stale_after_s: float) -> str:
     """The text the language model receives about the current view."""
     if snap is None or snap.status == "no_frames_yet":
@@ -175,6 +195,9 @@ def describe_scene(snap: Optional[SceneSnapshot], now: float, stale_after_s: flo
     parts = []
     for name in sorted(by_name, key=lambda n: (-len(by_name[n]), n)):
         where = sorted(set(by_name[name]), key=["left", "centre", "right"].index)
+        if name == "person":
+            parts.append(_people_phrase(len(by_name[name]), where, known_names(snap)))
+            continue
         parts.append(f"{len(by_name[name])} {plural(name, len(by_name[name]))} ({', '.join(where)})")
     return "The camera currently sees: " + "; ".join(parts) + "."
 
@@ -498,25 +521,30 @@ class VisionContext:
         fresh = (snap is not None and snap.status == "ok"
                  and time.perf_counter() - snap.frame_time <= self.watcher.cfg.stale_after_s)
         self.last_counts = dict(snap.counts) if fresh else {}
+        self.last_names = known_names(snap) if fresh else ()
         return vision_context(self.watcher, snap)
 
     def make_check(self):
         """A grounding check for the answer, against the same detector results the model was given."""
         from .grounding import GroundingCheck
 
-        return GroundingCheck(counts=dict(getattr(self, "last_counts", {}) or {}))
+        faces = getattr(self.watcher, "faces", None)
+        enrolled = set(faces.gallery.people()) if faces is not None else set()
+        return GroundingCheck(counts=dict(getattr(self, "last_counts", {}) or {}),
+                              names_present=set(getattr(self, "last_names", ()) or ()), names_known=enrolled)
 
 
-def start_vision(cfg: VisionConfig, wait_s: float = 6.0, verbose: bool = True) -> "VisionWatcher":
-    """Open the camera (or video file), load YOLO and start watching."""
+def start_vision(cfg: VisionConfig, wait_s: float = 6.0, verbose: bool = True, faces=None) -> "VisionWatcher":
+    """Open the camera (or video file), load YOLO and start watching. `faces`: a FaceRecognizer."""
     detector = YoloDetector(cfg)
     if is_ipad_source(cfg.source):
-        watcher = VisionWatcher(cfg, RemoteFrameSource(), detector, verbose=verbose).start()
+        watcher = VisionWatcher(cfg, RemoteFrameSource(), detector, verbose=verbose, faces=faces).start()
         if verbose:
             print(f"[vision] {cfg.model} on {cfg.device}, imgsz {cfg.imgsz}: waiting for the iPad camera "
                   f"(open the page on the iPad and allow camera access)")
         return watcher
-    watcher = VisionWatcher(cfg, FrameSource(parse_source(cfg.source)), detector, verbose=verbose).start()
+    watcher = VisionWatcher(cfg, FrameSource(parse_source(cfg.source)), detector, verbose=verbose,
+                            faces=faces).start()
     deadline = time.perf_counter() + wait_s
     while time.perf_counter() < deadline and watcher.snapshot() is None and not watcher.source.ended:
         time.sleep(0.1)
@@ -545,8 +573,10 @@ def format_stats(st: dict) -> str:
 class VisionWatcher:
     """Runs detection continuously and publishes the latest scene plus change events."""
 
-    def __init__(self, cfg: VisionConfig, source: FrameSource, detector, verbose: bool = True):
+    def __init__(self, cfg: VisionConfig, source: FrameSource, detector, verbose: bool = True, faces=None):
         self.cfg = cfg
+        self.faces = faces                     # a faces.FaceRecognizer, or None
+        self._names_stable: tuple = ()
         self.source = source
         self.detector = detector
         self.verbose = verbose
@@ -667,6 +697,17 @@ class VisionWatcher:
             raw = summarise(dets, w, h, frame_time, infer_ms, self.cfg.min_conf, self.cfg.ignore_classes,
                             keep_conf=self.cfg.keep_conf, present_ids=self._present_ids)
             self._present_ids = {o["id"] for o in raw.objects if o["id"] is not None}
+            if self.faces is not None:
+                try:
+                    who = self.faces.update(frame, [d for d in dets if d.name == "person"])
+                except Exception as exc:  # noqa: BLE001 - names are a bonus; detection must go on
+                    who = {}
+                    if self.verbose and self.errors < 3:
+                        self.errors += 1
+                        print(f"[faces] recognition failed on a frame: {exc!r}")
+                for o in raw.objects:
+                    if o["name"] == "person":
+                        o["who"] = who.get(o["id"])
             snap = self.hold.update(raw)
             timing = FrameTiming(captured=frame_time, arrived=arrival, yolo_start=t0, yolo_end=t1,
                                  decode_ms=decode_ms)
@@ -675,14 +716,20 @@ class VisionWatcher:
                 self.timings.append(timing)
                 self.frames_processed += 1
             event = self.changes.update(snap.counts, frame_time, infer_ms)
+            names_now = known_names(snap)
             if event is not None:
                 event.frame = timing.as_dict()
+                event.names_before, event.names_after = self._names_stable, names_now
+                self._names_stable = names_now
                 self.events.put(event)
+            elif snap.counts == self.changes.stable:
+                self._names_stable = names_now           # faces recognised after the last change count too
             if self.window is not None:
                 from .viewer import draw_frame
 
                 self.window.show(draw_frame(frame, dets, raw.objects, {
-                    "counts": snap.counts, "yolo_ms": infer_ms, "fps": self.fps, "slowed": self.throttled}))
+                    "counts": snap.counts, "yolo_ms": infer_ms, "fps": self.fps, "slowed": self.throttled,
+                    "names": known_names(snap)}))
             elapsed = time.perf_counter() - started
             self.fps = 0.9 * self.fps + 0.1 * (1.0 / max(elapsed, 1e-3)) if self.fps else 1.0 / max(elapsed, 1e-3)
             self.throttled = bool(self.busy is not None and self.busy.busy and busy_period)

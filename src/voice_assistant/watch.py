@@ -28,6 +28,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .config import Config
+from .faces import redact
 from .latency import CsvLog, TurnTimer
 from .vision import SceneEvent, VisionWatcher, plural
 
@@ -73,7 +74,7 @@ class VisionLatencyLogger:
             "e2e_ms": _ms(event.first_seen, m("playback_start")),
             "events": ";".join(timer.events),
             "change": event.describe(),
-            "reply": timer.reply,
+            "reply": redact(timer.reply),                 # names of enrolled people -> "known person"
         }
         self.log.append(row)
         return row
@@ -106,34 +107,69 @@ def _cap(s: str) -> str:
     return s[0].upper() + s[1:]
 
 
+def _people_items(n: int, names, fresh: bool) -> list:
+    """n people as list items, named where known: ["Dad"], ["Dad", "another person"], ["two people"]."""
+    names = list(names)[:n]
+    rest = n - len(names)
+    if not names:
+        return [_a("person") if n == 1 and fresh else f"{_num(n)} {plural('person', n)}"]
+    if rest == 0:
+        return names
+    return names + ["another person" if rest == 1 else f"{_num(rest)} other people"]
+
+
+def _people(n: int, names, fresh: bool) -> str:
+    return _join(_people_items(n, names, fresh))
+
+
 def comment_text(event: SceneEvent) -> str:
     """The spoken comment for a scene change, built from the detector's counts alone, so it cannot
     mention anything that wasn't detected. "1 cup appeared (1 now)" -> "A cup appeared.";
     two cups leaving -> "Two cups left; none now." Changes of one kind are grouped into one sentence."""
     if event.kind != "change":
         return event.describe()
+    came = [n for n in event.names_after if n not in event.names_before]     # recognised people
+    went = [n for n in event.names_before if n not in event.names_after]
     appeared, left, sentences = [], [], []
     for name in sorted(set(event.before) | set(event.after)):
         b, a = event.before.get(name, 0), event.after.get(name, 0)
+        person = name == "person"
         if b == 0 and a > 0:
-            appeared.append(_a(name) if a == 1 else f"{_num(a)} {plural(name, a)}")
+            if person:
+                appeared[:0] = _people_items(a, came, True)          # people first: "Dad, Mum and a cup"
+            else:
+                appeared.append(_a(name) if a == 1 else f"{_num(a)} {plural(name, a)}")
         elif a == 0 and b > 0:
             left.append((name, b))
         elif a > b:
             d = a - b
+            if person and came:
+                sentences.append(f"{_people(d, came, False)} appeared; {_num(a)} {plural(name, a)} now.")
+                continue
             first = f"another {name}" if d == 1 else f"{_num(d)} more {plural(name, d)}"
             sentences.append(f"{first} appeared; {_num(a)} now.")
         elif a < b:
             d = b - a
+            if person and went:
+                sentences.append(f"{_people(d, went, False)} left; {_num(a)} {plural(name, a)} now.")
+                continue
             first = _a(name) if d == 1 else f"{_num(d)} {plural(name, d)}"
             sentences.append(f"{first} left; {_num(a)} now.")
     if appeared:
         sentences.insert(0, f"{_join(appeared)} appeared.")
+
+    def gone(n: str, b: int) -> str:
+        if n == "person" and went:
+            return _people(b, went, False)
+        return f"the {n}" if b == 1 else f"{_num(b)} {plural(n, b)}"
+
     if len(left) == 1:
         name, b = left[0]
-        sentences.append(f"the {name} left." if b == 1 else f"{_num(b)} {plural(name, b)} left; none now.")
+        named = name == "person" and went
+        sentences.append(f"{gone(name, b)} left." if b == 1 or named and len(went) >= b
+                         else f"{gone(name, b)} left; none now.")
     elif left:
-        sentences.append(_join(f"the {n}" if b == 1 else f"{_num(b)} {plural(n, b)}" for n, b in left) + " left.")
+        sentences.append(_join(gone(n, b) for n, b in left) + " left.")
     return " ".join(_cap(s) for s in sentences) or "Nothing changed."
 
 

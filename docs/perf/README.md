@@ -46,6 +46,13 @@ hysteresis per tracked object, a 4 s absence hold, and no comment when a change 
 within 30 s. Expect far fewer comments per session. "Gone" comments arrive about 4 s later by design, so
 `total` for those events rises. Suppressed flickers are counted as `flicker_suppressed` in /metrics.
 
+## Changes in 0.4.0 (recognising household members)
+
+Face recognition runs only on person tracks that are new or due a re-check, at most two faces per frame, and only
+once someone is enrolled. Expect about 5-10 ms for YuNet and 20-40 ms for SFace per face on this CPU, so most
+frames are unaffected. To be measured on the PC: recognition time per face, and how often enrolled people are named
+correctly, named wrongly or left unrecognised.
+
 ## Changes in 0.3.8 (camera rules only for camera questions; iPad text shown once)
 
 - Questions about the camera get their own system prompt (the usual one with the camera rules after it) and

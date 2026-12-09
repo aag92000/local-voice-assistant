@@ -2,13 +2,13 @@
 
 As of 9 December 2026 · Owner: Agish George · Exported from the requirements doc; parents are in [stakeholder-requirements.md](stakeholder-requirements.md).
 
-71 system requirements allocate the 37 stakeholder requirements and 6 design constraints to eight parts of the tool. Against version 0.3.8, 66 are met, 1 is partly met, 2 are not met and 2 are not measured.
+75 system requirements allocate the 39 stakeholder requirements and 6 design constraints to eight parts of the tool. Against version 0.4.0, 69 are met, 1 is partly met, 2 are not met and 3 are not measured.
 
 ## How to read
 
-Each system requirement states what the tool must do in measurable terms, using the values in config.yaml for version 0.3.8.
+Each system requirement states what the tool must do in measurable terms, using the values in config.yaml for version 0.4.0.
 
-- **ID:** SyR-01 to SyR-71, grouped by the part of the tool that implements them. The parts are shown in [docs/architecture.md](../architecture.md).
+- **ID:** SyR-01 to SyR-75, grouped by the part of the tool that implements them. The parts are shown in [docs/architecture.md](../architecture.md).
 - **Parent:** the stakeholder requirements (StR) or design constraints (C) the requirement serves. "Added" marks the 6 requirements introduced by design with no stakeholder parent; the reason for each is given below.
 - **Verification:** Test (unit or integration test in the repository), Log (analysis of measured runs), Inspection (code, config or documents) or Demonstration (run on the owner's PC and iPad).
 - **Status:** against version 0.3.1. A system requirement can be met while its stakeholder parent is not; for example, the 10 s speech-recognition timeout works as specified, yet questions are still lost (StR-09).
@@ -87,6 +87,10 @@ SyR-09 is not measured because utterance length is not yet logged (see SyR-58).
 | SyR-44 | The system shall ignore any object classes listed in the configuration. | StR-20 | Test | Met |
 | SyR-69 | When a scene change is confirmed, the system shall build the spoken comment from the detector's counts with fixed sentence templates, without the language model, grouping objects that appeared and objects that left ("A cup appeared.", "Two cups left; none now."). | StR-19, StR-22, StR-23 | Test | Met |
 | SyR-71 | While vision is running with the window setting on (the default), the system shall show on the PC the latest frame with a box, class name, confidence and tracking number for each detection, green for counted objects and grey for detections below the counting threshold, with the counts, YOLO time and frame rate; if the window cannot be opened, the system shall say so once and carry on without it. | StR-37 | Test; Demonstration | Met |
+| SyR-72 | The iPad page shall let the user add a person by name from photos in the photo library, converting each to JPEG; the PC shall keep only a face fingerprint from the largest face in each photo, skip photos without a usable face, and report how many were used. | StR-38, StR-39 | Test | Met |
+| SyR-73 | The system shall name a tracked person only when their face matches an enrolled person with a similarity of at least 0.42 and at least 0.05 more than any other person, checking each person track when it appears, then every 2 s while unknown and every 10 s once named, and at most 2 faces per frame. | StR-38 | Test; Log | Not measured |
+| SyR-74 | The system shall use recognised names in template comments ("Dad appeared."), in the detector results given to camera questions, and on the camera window; the check shall reject an answer naming an enrolled person who is not recognised in view. | StR-38, StR-23 | Test | Met |
+| SyR-75 | The system shall store face fingerprints only in faces/, excluded from git, delete a person's data on request from the iPad page or scripts/faces.py, and write "known person" instead of enrolled names in log files unless faces.log_names is set. | StR-39 | Test; Inspection | Met |
 
 SyR-41 is partly met: 14% of comments in the 0.3.1 run still reversed the previous one within 30 s.
 
@@ -176,7 +180,7 @@ Every stakeholder requirement and design constraint is covered by at least one s
 | StR-20 | No repeated comments | SyR-37, 38, 39, 40, 41, 44 |
 | StR-21 | Camera does not slow answers | SyR-27, 36 |
 | StR-22 | Prompt, current comments | SyR-16, 33, 40, 69 |
-| StR-23 | Only detected objects | SyR-20, 45, 46, 47, 50, 51, 68, 69, 70 |
+| StR-23 | Only detected objects | SyR-20, 45, 46, 47, 50, 51, 68, 69, 70, 74 |
 | StR-24 | Retry once | SyR-49 |
 | StR-25 | Hallucination message | SyR-49 |
 | StR-26 | Failed sentences not shown or spoken | SyR-48 |
@@ -191,6 +195,8 @@ Every stakeholder requirement and design constraint is covered by at least one s
 | StR-35 | Architecture diagrams | SyR-66 |
 | StR-36 | FMEA with RPN | SyR-67 |
 | StR-37 | Camera window | SyR-71 |
+| StR-38 | Recognise household members | SyR-72, 73, 74 |
+| StR-39 | Face data private and removable | SyR-72, 75 |
 | C-01 | Ollama | SyR-11 |
 | C-02 | Windows PC, CPU only | SyR-07, 35 |
 | C-03 | GitHub repository | SyR-62 |

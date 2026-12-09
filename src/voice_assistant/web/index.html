@@ -55,13 +55,41 @@
   form { display: flex; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--line); }
   input { flex: 1; font-size: 17px; padding: 10px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--fg); }
   form button { font-size: 17px; padding: 10px 16px; border-radius: 12px; border: none; background: var(--speak); color: #fff; }
+  #facesBtn { font-size: 14px; padding: 6px 12px; border-radius: 10px; border: 1px solid var(--line);
+    background: var(--card); color: var(--fg); margin-left: auto; margin-right: 14px; }
+  #faces { position: fixed; inset: 0; background: rgba(0,0,0,.35); display: none; align-items: center; justify-content: center; z-index: 10; }
+  #faces.open { display: flex; }
+  #facesCard { background: var(--card); color: var(--fg); border-radius: 16px; padding: 20px 22px; width: min(520px, 92vw);
+    max-height: 88vh; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+  #facesCard h2 { margin: 0; font-size: 20px; }
+  #facesCard .note { color: var(--muted); font-size: 14px; margin: 0; }
+  #facesList { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+  #facesList li { display: flex; justify-content: space-between; align-items: center; padding: 8px 12px;
+    border: 1px solid var(--line); border-radius: 10px; }
+  #facesCard button { font-size: 15px; padding: 8px 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--fg); }
+  #faceAdd { background: var(--speak) !important; color: #fff !important; border: none !important; }
+  #faceStatus { font-size: 14px; color: var(--muted); white-space: pre-line; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 </style>
 </head>
 <body>
 <header>
   <h1>Local Voice Assistant</h1>
+  <button id="facesBtn" type="button">People</button>
   <div id="conn">Not connected</div>
 </header>
+<div id="faces" role="dialog" aria-label="People the camera recognises">
+  <div id="facesCard">
+    <h2>People</h2>
+    <p class="note">Add a few photos of each person (5–20, face clearly visible, one person per photo works best).
+      Photos are not kept: the PC stores only a face fingerprint, and logs say "known person" instead of names.</p>
+    <ul id="facesList"></ul>
+    <div class="row"><input id="faceName" placeholder="Name, e.g. Dad" autocomplete="off"></div>
+    <div class="row"><input id="facePhotos" type="file" accept="image/*" multiple></div>
+    <div class="row"><button id="faceAdd" type="button">Add photos</button><button id="facesClose" type="button">Close</button></div>
+    <div id="faceStatus"></div>
+  </div>
+</div>
 <main>
   <section id="left">
     <button id="orb" aria-live="polite">Tap to start</button>
@@ -474,6 +502,70 @@ document.addEventListener('visibilitychange', () => {
 
 // ---------------------------------------------------------------- UI events
 $('orb').addEventListener('click', start);
+// ---- People: enrol faces from photos on this iPad (only fingerprints are kept, on the PC) ----------
+async function loadFaces() {
+  const list = $('facesList');
+  list.textContent = '';
+  try {
+    const r = await (await fetch('/faces', { cache: 'no-store' })).json();
+    if (r.error) { $('faceStatus').textContent = r.error; }
+    const names = Object.keys(r.people || {});
+    if (!names.length) { const li = document.createElement('li'); li.textContent = 'Nobody added yet.'; list.appendChild(li); }
+    for (const name of names) {
+      const li = document.createElement('li');
+      const label = document.createElement('span');
+      label.textContent = `${name} · ${r.people[name]} photo${r.people[name] === 1 ? '' : 's'}`;
+      const del = document.createElement('button');
+      del.type = 'button'; del.textContent = 'Delete';
+      del.onclick = async () => {
+        if (!confirm(`Delete ${name}'s face data from the PC?`)) return;
+        await fetch('/faces/' + encodeURIComponent(name), { method: 'DELETE' });
+        loadFaces();
+      };
+      li.append(label, del);
+      list.appendChild(li);
+    }
+  } catch (err) { $('faceStatus').textContent = 'Could not reach the PC: ' + err; }
+}
+
+async function toJpeg(file, maxSide = 1280) {
+  // iPad photos are often HEIC: draw them on a canvas and send a JPEG the PC can read.
+  let img;
+  try { img = await createImageBitmap(file); }
+  catch (_) {
+    img = await new Promise((ok, fail) => { const i = new Image(); i.onload = () => ok(i); i.onerror = fail; i.src = URL.createObjectURL(file); });
+  }
+  const w = img.width, h = img.height, k = Math.min(1, maxSide / Math.max(w, h));
+  const c = document.createElement('canvas');
+  c.width = Math.round(w * k); c.height = Math.round(h * k);
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  return await new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.9));
+}
+
+$('facesBtn').onclick = () => { $('faces').classList.add('open'); $('faceStatus').textContent = ''; loadFaces(); };
+$('facesClose').onclick = () => $('faces').classList.remove('open');
+$('faceAdd').onclick = async () => {
+  const name = $('faceName').value.trim(), files = [...$('facePhotos').files];
+  if (!name) { $('faceStatus').textContent = 'Enter a name first.'; return; }
+  if (!files.length) { $('faceStatus').textContent = 'Choose some photos first.'; return; }
+  $('faceAdd').disabled = true;
+  let used = 0;
+  const notes = [];
+  for (const [i, f] of files.entries()) {
+    $('faceStatus').textContent = `Adding photo ${i + 1} of ${files.length}…`;
+    try {
+      const body = await toJpeg(f);
+      const r = await (await fetch('/faces/enroll?name=' + encodeURIComponent(name),
+        { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body })).json();
+      if (r.used) used++; else notes.push(`Photo ${i + 1}: ${r.reason}`);
+    } catch (err) { notes.push(`Photo ${i + 1}: ${err}`); }
+  }
+  $('faceAdd').disabled = false;
+  $('facePhotos').value = '';
+  $('faceStatus').textContent = `${name}: ${used} of ${files.length} photos used.` + (notes.length ? '\n' + notes.join('\n') : '');
+  loadFaces();
+};
+
 $('textForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   const text = $('textIn').value.trim();

@@ -419,8 +419,8 @@ class Session:
 
 # --------------------------------------------------------------------------- web app
 def create_app(cfg: Config, comp: Components, logger: LatencyLogger, verbose: bool = True):
-    from fastapi import FastAPI, WebSocket, WebSocketDisconnect
-    from fastapi.responses import FileResponse
+    from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
+    from fastapi.responses import FileResponse, JSONResponse
 
     app = FastAPI(title="Local Voice Assistant")
     # One conversation at a time. A new connection takes over from the old one, so an iPad
@@ -445,6 +445,73 @@ def create_app(cfg: Config, comp: Components, logger: LatencyLogger, verbose: bo
     @app.get("/")
     def index():
         return FileResponse(WEB_DIR / "index.html", headers={"Cache-Control": "no-store"})
+
+    # ---- people (faces.py): enrol from photos on the iPad; only face fingerprints are kept ----------
+    faces_state: dict = {"engine": None, "gallery": None}
+
+    def face_tools():
+        rec = getattr(comp.vision, "faces", None) if comp.vision is not None else None
+        if rec is not None:
+            return rec.engine, rec.gallery
+        if not cfg.faces.enabled:
+            raise RuntimeError("face recognition is turned off in config.yaml (faces.enabled)")
+        if faces_state["engine"] is None:
+            from .faces import FaceEngine, FaceGallery
+
+            faces_state["gallery"] = FaceGallery(cfg.faces.gallery, cfg.faces.match_threshold, cfg.faces.margin)
+            faces_state["engine"] = FaceEngine(cfg.faces.models_dir, cfg.faces.min_face_px, verbose=verbose)
+        return faces_state["engine"], faces_state["gallery"]
+
+    def people_list(gallery) -> dict:
+        from .faces import set_known_names
+
+        people = gallery.people()
+        set_known_names(people, cfg.faces.log_names)     # logs write these names as "known person"
+        return {"enabled": cfg.faces.enabled, "people": people}
+
+    @app.get("/faces")
+    def faces_list():
+        try:
+            return people_list(face_tools()[1])
+        except Exception as exc:  # noqa: BLE001
+            return {"enabled": False, "people": {}, "error": str(exc)}
+
+    @app.post("/faces/enroll")
+    async def faces_enroll(request: Request, name: str = ""):
+        """One photo per request, as JPEG (the page converts iPhone/iPad HEIC photos first)."""
+        from .faces import clean_name, enrol_image
+
+        name = clean_name(name)
+        if not name:
+            return JSONResponse({"used": False, "reason": "please enter a name"}, status_code=400)
+        body = await request.body()
+        if not body or len(body) > 12_000_000:
+            return JSONResponse({"used": False, "reason": "photo missing or too large"}, status_code=400)
+
+        def work() -> dict:
+            import cv2
+            import numpy as np
+
+            engine, gallery = face_tools()
+            img = cv2.imdecode(np.frombuffer(body, np.uint8), cv2.IMREAD_COLOR)
+            if img is None:
+                return {"used": False, "reason": "not a readable image"}
+            result = enrol_image(engine, gallery, name, img)
+            return {**result, **people_list(gallery)}
+
+        try:
+            return await asyncio.to_thread(work)
+        except Exception as exc:  # noqa: BLE001
+            return JSONResponse({"used": False, "reason": f"could not enrol: {exc}"}, status_code=500)
+
+    @app.delete("/faces/{name}")
+    def faces_delete(name: str):
+        try:
+            gallery = face_tools()[1]
+        except Exception as exc:  # noqa: BLE001
+            return JSONResponse({"removed": 0, "error": str(exc)}, status_code=500)
+        removed = gallery.delete(name)
+        return {"removed": removed, **people_list(gallery)}
 
     @app.get("/health")
     def health():

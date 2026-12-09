@@ -89,6 +89,18 @@ vision:                       # Phase 5: webcam -> object detection -> reasoning
   ipad_jpeg_quality: 0.7      # 0-1; lower = smaller frames, blurrier detail
   ipad_facing: environment    # environment = back camera, user = front camera
 
+faces:                        # recognise the people in your home (enrol them from the iPad page: Faces)
+  enabled: true               # no effect until someone is enrolled
+  gallery: faces/gallery.npz  # face fingerprints only, never photos; kept on this PC, ignored by git
+  models_dir: models          # OpenCV YuNet + SFace models, downloaded on first use (about 37 MB)
+  match_threshold: 0.42       # how alike a face must be to get a name (0-1); higher = fewer wrong names
+  margin: 0.05                # ...and it must beat the next most alike person by this much
+  min_face_px: 32             # smaller faces are left as unknown
+  recheck_known_s: 10         # how often a named person's face is checked again
+  recheck_unknown_s: 2        # how often an unknown person's face is tried again
+  max_faces_per_frame: 2      # caps the CPU time spent on faces in any one frame
+  log_names: false            # false: log files say "known person" instead of names
+
 logging:
   latency_csv: logs/latency.csv
   save_utterances: false      # true = save each spoken input as WAV in recordings/ for replay

@@ -17,6 +17,10 @@ logs/*
 # YOLO weights downloaded on first use
 *.pt
 
+# Face models (downloaded on first use) and enrolled people's face fingerprints: personal, never commit
+models/
+faces/
+
 # Generated HTTPS certificate (contains a private key)
 certs/
 

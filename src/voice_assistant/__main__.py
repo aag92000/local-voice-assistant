@@ -93,7 +93,9 @@ def main(argv=None) -> int:
         cfg.llm = with_camera_rules(cfg.llm, cfg.vision)       # camera questions: own prompt with the rules, temp 0
 
         try:
-            watcher = start_vision(cfg.vision)
+            from .faces import build_faces
+
+            watcher = start_vision(cfg.vision, faces=build_faces(cfg.faces))
         except Exception as exc:  # noqa: BLE001
             print(f"\nERROR: could not start vision ({exc.__class__.__name__}: {exc}).\n"
                   f'Install it with:  python -m pip install -e ".[vision]"')
@@ -242,7 +244,9 @@ def _watch(cfg, args) -> int:
     assistant = Assistant(cfg, None, llm, tts, tts_fallback, Speaker(cfg.audio, mute=args.mute))
     assistant.on_text = console_text_printer()
     try:
-        watcher = start_vision(cfg.vision)
+        from .faces import build_faces
+
+        watcher = start_vision(cfg.vision, faces=build_faces(cfg.faces))
     except Exception as exc:  # noqa: BLE001
         print(f"\nERROR: could not start vision ({exc.__class__.__name__}: {exc}).\n"
               f'Install it with:  python -m pip install -e ".[vision]"')

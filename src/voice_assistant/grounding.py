@@ -151,10 +151,16 @@ class GroundingCheck:
     named without being in view (e.g. something that just left the scene)."""
     counts: Dict[str, int]
     also_allowed: Iterable[str] = field(default_factory=set)
+    names_present: Iterable[str] = field(default_factory=set)   # people recognised in view now
+    names_known: Iterable[str] = field(default_factory=set)     # everyone enrolled
 
     def problems(self, sentence: str) -> List[str]:
         allowed = set(self.counts) | set(self.also_allowed)
         found: List[str] = []
+        present = {n.lower() for n in self.names_present}
+        for name in self.names_known:                    # "I can see Mum" when Mum isn't recognised
+            if name.lower() not in present and re.search(rf"\b{re.escape(name)}\b", sentence, re.IGNORECASE):
+                found.append(f"'{name}' (not recognised in view)")
         for m in find_mentions(sentence):
             if m.cls is None:
                 found.append(f"'{m.word}' (the camera cannot detect that)")
@@ -174,7 +180,10 @@ class GroundingCheck:
     def allowed_text(self) -> str:
         if not self.counts:
             return "nothing recognisable"
-        return ", ".join(f"{n} x {c}" for c, n in sorted(self.counts.items()))
+        text = ", ".join(f"{n} x {c}" for c, n in sorted(self.counts.items()))
+        if self.names_present:
+            text += " (recognised: " + ", ".join(sorted(self.names_present)) + ")"
+        return text
 
 
 # Words that on their own make a question about the camera.

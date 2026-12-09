@@ -35,7 +35,7 @@ def draw_frame(frame, detections: Sequence, counted: Sequence[dict], info: Optio
     h, w = img.shape[:2]
     scale = max(0.4, min(1.0, w / 1000))
     thick = 2 if w >= 480 else 1
-    counted_boxes = {tuple(round(v, 1) for v in o["box"]) for o in counted if o.get("box") is not None}
+    counted_boxes = {tuple(round(v, 1) for v in o["box"]): o.get("who") for o in counted if o.get("box") is not None}
 
     def label(text, x, y, colour):
         (tw, th), base = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, scale, 1)
@@ -54,10 +54,15 @@ def draw_frame(frame, detections: Sequence, counted: Sequence[dict], info: Optio
         text = f"{d.name} {d.conf:.2f}"
         if d.track_id is not None:
             text += f" #{d.track_id}"
+        who = counted_boxes.get(tuple(round(v, 1) for v in d.box)) if is_counted else None
+        if who:
+            text += f"  {who}"                             # recognised person (faces.py)
         label(text, x1, y1, colour)
 
     info = info or {}
     lines = [_counts_text(info.get("counts", {}))]
+    if info.get("names"):
+        lines[0] += "  (recognised: " + ", ".join(info["names"]) + ")"
     detail = []
     if info.get("yolo_ms") is not None:
         detail.append(f"YOLO {info['yolo_ms']:.0f} ms")

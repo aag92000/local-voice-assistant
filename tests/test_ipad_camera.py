@@ -194,3 +194,31 @@ def test_frames_ignored_when_ipad_is_not_the_camera(tmp_path):
         ws.send_text(json.dumps({"type": "ping", "t": 1}))
         pong = json.loads(ws.receive_text())
         assert pong["type"] == "pong" and pong["t"] == 1 and "s" in pong
+
+
+# ---------------------------------------------------------------------------- people (0.4.0)
+def test_people_are_enrolled_listed_and_deleted_from_the_ipad(tmp_path):
+    from test_faces import FakeEngine
+
+    from voice_assistant.faces import FaceGallery, FaceRecognizer, set_known_names
+
+    client, sink, watcher, _ = make(tmp_path, commentary=False)
+    watcher.faces = FaceRecognizer(FakeEngine(), FaceGallery(tmp_path / "g.npz"))
+    try:
+        r = client.post("/faces/enroll?name=dad", content=jpeg(100), headers={"Content-Type": "image/jpeg"}).json()
+        assert r["used"] and r["people"] == {"Dad": 1}
+        r = client.post("/faces/enroll?name=Dad", content=jpeg(0), headers={"Content-Type": "image/jpeg"}).json()
+        assert not r["used"] and "no face" in r["reason"]                  # a photo without a face
+        assert client.post("/faces/enroll?name=", content=jpeg(100)).status_code == 400
+        assert client.get("/faces").json()["people"] == {"Dad": 1}
+        assert (tmp_path / "g.npz").exists()                                # fingerprints only, on the PC
+        r = client.delete("/faces/Dad").json()
+        assert r["removed"] == 1 and r["people"] == {}
+    finally:
+        set_known_names([])
+
+
+def test_people_panel_is_on_the_page(tmp_path):
+    client, *_ = make(tmp_path, commentary=False)
+    page = client.get("/").text
+    assert 'id="facesBtn"' in page and 'accept="image/*" multiple' in page and "toJpeg" in page

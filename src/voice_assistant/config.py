@@ -107,7 +107,8 @@ class VisionConfig:
         "This question is about what the camera sees. The list after 'Camera (object detector):' is "
         "everything it can see. Answer in one full spoken sentence that starts with 'I can see' (or "
         "'I can't see' for anything not listed), naming only the listed objects with their exact counts "
-        "in words. Mention nothing that isn't listed: no tables, furniture, rooms or where things are. "
+        "in words, and people's names where the list gives them. Mention nothing that isn't listed: no "
+        "tables, furniture, rooms or where things are. "
         "The camera can't see actions, poses or clothing; if asked, say you can see the person but "
         "can't tell what they are doing.")
     commentary: str = "template"          # template = sentences built in code; llm = written by the model
@@ -116,6 +117,20 @@ class VisionConfig:
         "You are told what a camera's object detector saw change. Say it in one sentence of at most "
         "12 words. Name only the objects and counts given; nothing else: no actions, poses, positions, "
         "rooms or furniture.")
+
+
+@dataclass
+class FacesConfig:
+    enabled: bool = True                   # recognise enrolled people (no effect until someone is enrolled)
+    gallery: str = "faces/gallery.npz"     # fingerprints only, never photos; ignored by git
+    models_dir: str = "models"             # YuNet + SFace, downloaded on first use
+    match_threshold: float = 0.42          # cosine similarity; OpenCV suggests 0.363, higher = fewer wrong names
+    margin: float = 0.05                   # best match must beat the next person by this much
+    min_face_px: int = 32                  # smaller faces are too blurry to recognise
+    recheck_known_s: float = 10.0
+    recheck_unknown_s: float = 2.0
+    max_faces_per_frame: int = 2
+    log_names: bool = False                # False: logs say "known person" instead of names
 
 
 @dataclass
@@ -135,6 +150,7 @@ class Config:
     fallback_phrases: FallbackPhrases = field(default_factory=FallbackPhrases)
     server: ServerConfig = field(default_factory=ServerConfig)
     vision: VisionConfig = field(default_factory=VisionConfig)
+    faces: FacesConfig = field(default_factory=FacesConfig)
     logging: LoggingConfig = field(default_factory=LoggingConfig)
 
 

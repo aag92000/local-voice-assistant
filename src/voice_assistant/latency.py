@@ -27,6 +27,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Dict, Optional
 
+from .faces import redact
+
 MARKS = (
     "speech_end",        # VAD decided the user stopped speaking (or replay/text input arrived)
     "stt_done",          # transcript available
@@ -152,7 +154,7 @@ class TurnTimer:
 
 def build_label(cfg=None) -> str:
     """Which code and settings produced a log row, so runs can be compared later
-    (scripts/compare_runs.py groups by it). E.g. '0.3.8+24cd213 llm=llama3.2:3b ctx=2048 stt=base.en yolo=480@8'."""
+    (scripts/compare_runs.py groups by it). E.g. '0.4.0+24cd213 llm=llama3.2:3b ctx=2048 stt=base.en yolo=480@8'."""
     import subprocess
 
     from . import __version__
@@ -261,7 +263,7 @@ class LatencyLogger:
             **self.meta,
             **timer.summary(),
             "events": ";".join(timer.events),
-            "transcript": timer.transcript,
-            "reply": timer.reply,
+            "transcript": redact(timer.transcript),       # names of enrolled people -> "known person"
+            "reply": redact(timer.reply),
         }
         self.log.append(row)
