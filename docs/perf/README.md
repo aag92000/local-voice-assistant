@@ -77,7 +77,8 @@ iPad camera (`--serve --watch --camera ipad`) and a set of spoken questions.
 | 2026-12-08 | 0.2.0+3d14ef4 (8 comments, 5 questions) | 11.18 s (mean 15.3 → 11.2 s, worst 27.8 → 15.9 s) | 4.33 s (worst 21.1 → 6.7 s) | 3.79 s | 5.15 s | 40% (2 of 5) |
 | 2026-12-08 | 0.2.0+3d14ef4 (full run: 20 comments, 7 questions) | 8.00 s | 2.64 s | 3.66 s | 10.01 s | 57% (4 of 7) |
 | 2026-12-08 | 0.3.0+2e29f68 (38 comments, no questions) | 6.94 s | 1.70 s | 3.54 s | – | – |
-| 2026-12-08 | 0.3.1+b23bd10 (8 comments in 5 min, no questions) | 7.97 s | 2.32 s | 3.79 s | – | – |
+| 2026-12-08 | 0.3.1+b23bd10 (first 8 comments, read mid-session) | 7.97 s | 2.32 s | 3.79 s | – | – |
+| 2026-12-08 | 0.3.1+b23bd10, llama3.2:3b (full run: 35 comments in 21 min, no questions) | 13.02 s | 3.99 s | 4.13 s | – | – |
 | 2026-12-09 | 0.3.1+b23bd10, llama3.2:3b (13 comments in 23 min, no questions) | 8.45 s | 2.66 s | 4.00 s | – | – |
 | 2026-12-09 | 0.3.2+63f41d3, llama3.2:1b (11 comments in 3 min, no questions) | 9.26 s | 1.50 s | 3.25 s | – | – |
 
@@ -88,15 +89,27 @@ Comment quality per build (camera):
 | 0.2.0 | 0.9 | 53% | not checked |
 | 0.3.0 | 2.4 | **78%** (the cell phone flicker) | 0% / 0% |
 | 0.3.1 | 1.6 | **14%** (1 of 7: a person leaving while the laptop stayed) | 12% / 12% (1 of 8) |
+| 0.3.1, llama3.2:3b (8 Dec, full run) | 1.7 | not computed | 31% / 20% (11 and 7 of 35) |
 | 0.3.1, llama3.2:3b (9 Dec) | 0.6 | not computed | 0% / 0% (0 of 13) |
 | 0.3.2, llama3.2:1b (9 Dec) | 4.1 (changes made quickly) | not computed | 18% / 9% (2 and 1 of 11) |
 
-Notes on the 0.3.2 run (llama3.2:1b against llama3.2:3b, same morning, camera only):
-- The model's first word was 0.75 s faster (median 3.25 s against 4.00 s), and speech started sooner (0.39 s against 0.51 s) because the sentences were shorter. The slowest 10% were not faster (4.87 s against 4.54 s).
-- Change to speech was slower (9.26 s against 8.45 s median; 23.9 s against 12.4 s at the 90th percentile). The changes came every 15 s on average instead of every 2 min, so more of them waited out the 8 s comment cooldown. This is a difference in how the session was run, not in the model.
-- Accuracy fell sharply. 7 of the 10 spoken 1b comments were wrong or invented, against 2 of 13 for 3b. Examples: "another person has appeared" with nobody in view, "the person is now sitting down", "the room is empty and featureless", and one reply that repeated the prompt's own "What changed / What is in view now" layout.
-- Most of these passed the grounding check because of two gaps. Counts written as digits ("1 person") aren't read, only words ("one person"), and 1b copies the digit style of its prompt. Actions and positions aren't checked (SyR-50).
-- There were no spoken questions, so speech recognition and the question-to-answer time weren't measured for 1b.
+Notes on the 0.3.2 run (llama3.2:1b on 9 Dec, against llama3.2:3b on 8 and 9 Dec, camera only):
+
+| Measure | 3b, 8 Dec (35) | 3b, 9 Dec (13) | 1b, 9 Dec (11) |
+|---|---|---|---|
+| Model first word, median / 90th percentile | 4.13 / 4.69 s | 4.00 / 4.55 s | 3.25 / 4.87 s |
+| Change to speech, median / mean / worst | 13.0 / 15.0 / 28.1 s | 8.45 / 9.9 / 16.6 s | 9.26 / 12.2 / 26.8 s |
+| Change to speech, comments not retried (median) | 10.7 s | 8.45 s | 8.7 s |
+| Retried / discarded | 31% / 20% | 0% / 0% | 18% / 9% |
+| Spoken comments with a wrong object, count or event | 6 of 28 (21%) | 1 of 13 (8%) | 4 of 10 (40%) |
+| Median time between scene changes | 17 s | 16 s | 12 s |
+| Frame to YOLO / YOLO time (median) | 48 / 102 ms | 35 / 96 ms | 44 / 88 ms |
+
+- 1b's first word was 0.75–0.9 s faster at the median, but its slowest 10% were no faster.
+- Retries drive the end-to-end time. A retried comment takes about 21 s, because the model is asked twice, and the comments queued behind it wait too. The 8 Dec 3b run retried 31% of comments, which is why its median (13.0 s) was worse than 1b's (9.26 s). The 9 Dec 3b run retried none.
+- The scenes changed at a similar pace in all three runs (12–17 s apart), so pace doesn't explain the differences.
+- 1b gets facts wrong about twice as often as 3b, and it also invents actions ("sitting down") and once echoed its own prompt layout. Most of these passed the grounding check, for two reasons. Counts written as digits ("1 person") aren't read, only words ("one person"), and 1b copies the digit style of its prompt. Actions and positions aren't checked (SyR-50). 3b invents actions too ("standing to the right"), but less often.
+- Neither model's camera runs included spoken questions, so speech recognition and question-to-answer times weren't measured.
 
 Notes on the 0.2.0 run:
 - Merging queued comments removed the backlog: the worst change-to-speech fell from 27.8 s to 15.9 s and the mean by 27%. The median moved only 7%, because the remaining time is mostly the model.
