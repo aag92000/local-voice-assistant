@@ -128,5 +128,5 @@ def test_temperature_zero_and_prompt_rules():
     assert cfg.vision.llm_temperature == 0
     c = commentary_llm_config(cfg)
     assert c.temperature == 0
-    for rule in ("mention only objects named", "no doors, walls, windows", "never describe actions"):
+    for rule in ("Name only the objects and counts given", "no actions, poses, positions, rooms"):
         assert rule in c.system_prompt

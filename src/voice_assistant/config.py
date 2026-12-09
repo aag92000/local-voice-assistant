@@ -39,12 +39,13 @@ class LlmConfig:
     model: str = "llama3.2:1b"
     temperature: float = 0.3
     seed: Optional[int] = 42
-    num_predict: int = 200
+    num_predict: int = 120
+    num_ctx: Optional[int] = 2048          # context window in tokens; the same for every request
     keep_alive: str = "30m"
     first_token_soft_timeout_s: float = 10
     first_token_hard_timeout_s: float = 30
     inter_token_timeout_s: float = 10
-    max_history_turns: int = 6
+    max_history_turns: int = 3
     system_prompt: str = "You are a helpful voice assistant. Answer briefly."
 
 
@@ -99,14 +100,11 @@ class VisionConfig:
     ipad_width: int = 640
     ipad_jpeg_quality: float = 0.7
     ipad_facing: str = "environment"
+    commentary_max_tokens: int = 24
     commentary_prompt: str = (
-        "You narrate what a camera in the user's home sees, using only the object detector's results. "
-        "You are told what changed and the exact objects and counts in view. Rules: mention only "
-        "objects named in the message, with exactly the counts given; never mention anything else "
-        "(no doors, walls, windows, furniture or decor); never describe actions, poses, expressions "
-        "or clothing, because the detector cannot see them. Reply with one plain spoken sentence of "
-        "at most 15 words, about the change only. Never use markdown. "
-        "Example: 'What changed: 1 more cup (2 now)' -> 'Another cup has appeared; there are two now.'")
+        "Say what the camera's detector saw change, in one sentence of at most 12 words. "
+        "Name only the objects and counts given; nothing else: no actions, poses, positions, rooms "
+        "or furniture. Example: '1 more cup (2 now)' -> 'Another cup appeared; there are two now.'")
 
 
 @dataclass

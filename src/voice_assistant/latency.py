@@ -46,7 +46,8 @@ MARKS = (
 CSV_COLUMNS = [
     "timestamp", "build", "turn", "mode", "stt_model", "llm_model", "tts_engine",
     "stt_ms", "llm_ttft_ms", "first_sentence_ms", "tts_ttfa_ms", "e2e_ms", "e2e_answer_ms",
-    "llm_total_ms", "turn_total_ms", "llm_tokens", "llm_tokens_per_s", "net_rtt_ms",
+    "llm_total_ms", "turn_total_ms", "llm_tokens", "llm_tokens_per_s",
+    "llm_prompt_tokens", "llm_prompt_ms", "llm_load_ms", "net_rtt_ms",
     "context_age_ms", "context_to_first_token_ms", "context_to_reply_ms",
     "text_display_ms", "reply_display_ms", "e2e_text_ms",
     "events", "transcript", "reply",
@@ -69,6 +70,9 @@ class TurnTimer:
     reply: str = ""
     llm_tokens: Optional[int] = None
     llm_eval_s: Optional[float] = None
+    llm_prompt_tokens: Optional[int] = None     # Ollama: prompt tokens processed (not cached)
+    llm_prompt_s: Optional[float] = None        # Ollama: time to process them
+    llm_load_s: Optional[float] = None          # Ollama: time to load the model, if it had to
     net_rtt_ms: Optional[float] = None    # iPad client only: last measured WebSocket round trip
     context_frame_time: Optional[float] = None   # capture time of the camera picture used as context
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
@@ -103,6 +107,9 @@ class TurnTimer:
             "turn_total_ms": _ms(m("speech_end"), m("turn_end")),
             "llm_tokens": self.llm_tokens,
             "llm_tokens_per_s": tps,
+            "llm_prompt_tokens": self.llm_prompt_tokens,
+            "llm_prompt_ms": None if self.llm_prompt_s is None else round(self.llm_prompt_s * 1000, 1),
+            "llm_load_ms": None if self.llm_load_s is None else round(self.llm_load_s * 1000, 1),
             "net_rtt_ms": None if self.net_rtt_ms is None else round(self.net_rtt_ms, 1),
             "context_age_ms": _ms(self.context_frame_time, m("context_ready")),
             "context_to_first_token_ms": _ms(m("context_ready"), m("llm_first_token")),
@@ -145,7 +152,7 @@ class TurnTimer:
 
 def build_label(cfg=None) -> str:
     """Which code and settings produced a log row, so runs can be compared later
-    (scripts/compare_runs.py groups by it). E.g. '0.3.2+24cd213 llm=llama3.2:1b stt=base.en yolo=480@8'."""
+    (scripts/compare_runs.py groups by it). E.g. '0.3.3+24cd213 llm=llama3.2:1b ctx=2048 stt=base.en yolo=480@8'."""
     import subprocess
 
     from . import __version__
@@ -159,7 +166,7 @@ def build_label(cfg=None) -> str:
     except Exception:  # noqa: BLE001 - no git: the version alone will do
         pass
     if cfg is not None:
-        label += f" llm={cfg.llm.model} stt={cfg.stt.model} yolo={cfg.vision.imgsz}@{cfg.vision.max_fps:g}"
+        label += f" llm={cfg.llm.model} ctx={cfg.llm.num_ctx or 'default'} stt={cfg.stt.model} yolo={cfg.vision.imgsz}@{cfg.vision.max_fps:g}"
     return label
 
 

@@ -2,13 +2,13 @@
 
 As of 9 December 2026 · Owner: Agish George · Exported from the requirements doc; parents are in [stakeholder-requirements.md](stakeholder-requirements.md).
 
-67 system requirements allocate the 36 stakeholder requirements and 6 design constraints to eight parts of the tool. Against version 0.3.1, 63 are met, 1 is partly met, 2 are not met and 1 is not measured.
+68 system requirements allocate the 36 stakeholder requirements and 6 design constraints to eight parts of the tool. Against version 0.3.3, 64 are met, 1 is partly met, 2 are not met and 1 is not measured.
 
 ## How to read
 
-Each system requirement states what the tool must do in measurable terms, using the values in config.yaml at commit 10c3dc5.
+Each system requirement states what the tool must do in measurable terms, using the values in config.yaml for version 0.3.3.
 
-- **ID:** SyR-01 to SyR-67, grouped by the part of the tool that implements them. The parts are shown in [docs/architecture.md](../architecture.md).
+- **ID:** SyR-01 to SyR-68, grouped by the part of the tool that implements them. The parts are shown in [docs/architecture.md](../architecture.md).
 - **Parent:** the stakeholder requirements (StR) or design constraints (C) the requirement serves. "Added" marks the 6 requirements introduced by design with no stakeholder parent; the reason for each is given below.
 - **Verification:** Test (unit or integration test in the repository), Log (analysis of measured runs), Inspection (code, config or documents) or Demonstration (run on the owner's PC and iPad).
 - **Status:** against version 0.3.1. A system requirement can be met while its stakeholder parent is not; for example, the 10 s speech-recognition timeout works as specified, yet questions are still lost (StR-09).
@@ -38,9 +38,9 @@ SyR-09 is not measured because utterance length is not yet logged (see SyR-58).
 | SyR-11 | The system shall generate answers with the llama3.2:1b model served by Ollama on the same PC (localhost:11434). | StR-01, C-01 | Inspection | Met |
 | SyR-12 | The system shall stream the model's output and pass each complete sentence to display and speech as soon as the sentence ends. | StR-11, StR-14 | Test | Met |
 | SyR-13 | The system shall instruct the model to answer in short spoken sentences, with no markdown, lists, code or emoji. | StR-06 | Inspection | Met |
-| SyR-14 | The system shall give the model the last 6 question-and-answer turns as conversation context. | Added | Test | Met |
+| SyR-14 | The system shall give the model up to the last 3 question-and-answer turns as conversation context, dropping the oldest first when the prompt would not fit the context window (SyR-68). | Added | Test | Met |
 | SyR-15 | The system shall keep the model loaded in memory for 30 min after each request. | StR-11 | Inspection | Met |
-| SyR-16 | The system shall limit an answer to 200 tokens and a camera comment to 40 tokens. | StR-11, StR-22 | Inspection | Met |
+| SyR-16 | The system shall limit an answer to 120 tokens and a camera comment to 24 tokens, and shall send a comment request with the change only, not the full scene. | StR-11, StR-22 | Inspection | Met |
 | SyR-17 | If the model has produced no text 10 s after the end of the question, then the system shall say "Give me a moment." once, and shall not say it before 10 s. | StR-08 | Test | Met |
 | SyR-18 | If the model has produced no text 30 s after the end of the question, then the system shall apologise, cancel the request and return to listening. | StR-34 | Test | Met |
 | SyR-19 | If the model stops producing text for 10 s after it has started, then the system shall say that it lost its train of thought and return to listening. | StR-34 | Test | Met |
@@ -93,7 +93,7 @@ SyR-41 is partly met: 14% of comments in the 0.3.1 run still reversed the previo
 | --- | --- | --- | --- | --- |
 | SyR-45 | The system shall check each sentence of an answer or comment that uses the camera against the detected objects, recognising the 80 COCO class names and listed synonyms (for example phone for cell phone). | StR-23, C-05 | Test | Met |
 | SyR-46 | The check shall reject a sentence that names a COCO object not detected, or an object the detector cannot see, such as a door, wall, window, furniture or decor. | StR-23 | Test | Met |
-| SyR-47 | The check shall reject a sentence whose stated count differs from the detected count, including an object now counted as 0, and shall accept negated mentions such as "no cups". | StR-23 | Test | Met |
+| SyR-47 | The check shall reject a sentence whose stated count differs from the detected count, including an object now counted as 0, whether the count is written in words ("one") or digits ("1"); it shall reject "another" or "more" for an object no longer in view, and shall accept negated mentions such as "no cups" and counts of objects that left ("1 cup no longer in view"). | StR-23 | Test | Met |
 | SyR-48 | The system shall run the check before a sentence is displayed or spoken. | StR-26 | Test | Met |
 | SyR-49 | If a sentence fails the check, then the system shall ask the model once more, naming the rejected words and the detected objects; if the second answer also fails, then it shall discard it and say that the model described things the camera did not detect and ask the user to try again. | StR-24, StR-25 | Test | Met |
 | SyR-50 | The check shall reject a sentence that states a position or action the detector did not report. | StR-23 | Test | Not met |
@@ -105,8 +105,8 @@ SyR-50 is not met: positions and actions are not checked today (open point in th
 
 | ID | Requirement | Parent | Verification | Status |
 | --- | --- | --- | --- | --- |
-| SyR-52 | For each voice turn, the system shall log to logs/latency.csv the time of: end of speech, transcription done, camera context ready, model request, first token, first sentence, first audio, playback start, model done, text shown, reply shown and end of turn, with the derived durations. | StR-29 | Inspection | Met |
-| SyR-53 | For each camera event, the system shall log to logs/vision_latency.csv: frame upload time, queue wait, frame to detector, detection time, change confirmation, camera context to first token, model first token, first audio, text display time and end-to-end time. | StR-28 | Inspection | Met |
+| SyR-52 | For each voice turn, the system shall log to logs/latency.csv the time of: end of speech, transcription done, camera context ready, model request, first token, first sentence, first audio, playback start, model done, text shown, reply shown and end of turn, with the derived durations, and Ollama's own prompt token count, prompt processing time and model load time. | StR-29 | Inspection | Met |
+| SyR-53 | For each camera event, the system shall log to logs/vision_latency.csv: frame upload time, queue wait, frame to detector, detection time, change confirmation, camera context to first token, model first token, first audio, text display time and end-to-end time, and Ollama's own prompt token count, prompt processing time and model load time. | StR-28 | Inspection | Met |
 | SyR-54 | Every log row shall carry a build label giving the version, code commit, language model, speech model, and detector image size and frame rate. | StR-30 | Inspection | Met |
 | SyR-55 | The system shall log every retried and every blocked camera answer as an event, with the rejected words. | StR-27 | Test | Met |
 | SyR-56 | The comparison script shall report the median and 95th percentile of each stage, the retry, block and speech-timeout rates for each build, and the change against a saved baseline. | StR-31 | Demonstration | Met |
@@ -128,8 +128,9 @@ SyR-58 is not met: it is needed to explain the speech-recognition timeouts and t
 | SyR-65 | The system shall accept typed questions, from the PC console in text mode and from a text box on the iPad page. | StR-10 | Demonstration | Met |
 | SyR-66 | The repository shall contain architecture diagrams that map each function of the voice, iPad and vision paths to the tool that implements it. | StR-35 | Inspection | Met |
 | SyR-67 | The repository shall contain a failure modes and effects analysis with risk priority numbers (severity × occurrence × detection), updated in each version that finds or fixes a fault. | StR-36 | Inspection | Met |
+| SyR-68 | The system shall send every model request, for questions and for comments, with the same context window of 2048 tokens, and shall load the model with that window at start-up. | StR-11, StR-23 | Test | Met |
 
-SyR-66 is met by [docs/architecture.md](../architecture.md); SyR-67 by [docs/FMEA.md](../FMEA.md).
+SyR-66 is met by [docs/architecture.md](../architecture.md); SyR-67 by [docs/FMEA.md](../FMEA.md). SyR-68 keeps Ollama from reloading the model when it switches between questions and comments; with SyR-14 it keeps the system prompt and camera rules inside the window, since Ollama drops the start of a prompt that is too long.
 
 ## Requirements added by design
 
@@ -139,7 +140,7 @@ Six requirements came from design decisions rather than a stakeholder need. Each
 | --- | --- | --- | --- |
 | SyR-04 | 30 s limit on one utterance | Stops background noise or a stuck microphone from holding a turn open indefinitely | StR-11 |
 | SyR-05 | No listening while speaking | Stops the assistant hearing its own voice through the speaker and answering itself | StR-06 |
-| SyR-14 | 6 turns of conversation history | Allows follow-up questions while keeping the prompt short enough for CPU speed | New StR on follow-up questions |
+| SyR-14 | 3 turns of conversation history | Allows follow-up questions while keeping the prompt short enough for CPU speed | New StR on follow-up questions |
 | SyR-43 | Warm-up detection at start-up | The first detection took 1.7 s on the CPU and distorted the 95th percentile of detection time | StR-28 |
 | SyR-61 | All settings in config.yaml | Lets the owner tune and compare settings between runs without code changes | StR-31 |
 | SyR-63 | Tests pass before each push | Protects the git pull and restart update path from regressions | StR-04 |
@@ -160,7 +161,7 @@ Every stakeholder requirement and design constraint is covered by at least one s
 | StR-08 | Holding phrase only after 10 s | SyR-17 |
 | StR-09 | Understood first time | SyR-06, 08, 09, 10, 58 |
 | StR-10 | Typed questions | SyR-65 |
-| StR-11 | Conversational response time | SyR-08, 12, 15, 16, 22 |
+| StR-11 | Conversational response time | SyR-08, 12, 15, 16, 22, 68 |
 | StR-12 | iPad microphone and speaker | SyR-24, 25, 26 |
 | StR-13 | iPad camera | SyR-27 |
 | StR-14 | Reply text on the iPad | SyR-12, 28 |
@@ -172,7 +173,7 @@ Every stakeholder requirement and design constraint is covered by at least one s
 | StR-20 | No repeated comments | SyR-37, 38, 39, 40, 41, 44 |
 | StR-21 | Camera does not slow answers | SyR-27, 36 |
 | StR-22 | Prompt, current comments | SyR-16, 33, 40 |
-| StR-23 | Only detected objects | SyR-20, 45, 46, 47, 50, 51 |
+| StR-23 | Only detected objects | SyR-20, 45, 46, 47, 50, 51, 68 |
 | StR-24 | Retry once | SyR-49 |
 | StR-25 | Hallucination message | SyR-49 |
 | StR-26 | Failed sentences not shown or spoken | SyR-48 |

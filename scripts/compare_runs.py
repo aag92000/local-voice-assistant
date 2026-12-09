@@ -17,6 +17,7 @@ Camera comment segments (vision_latency*.csv, change events only):
     frame_to_yolo, yolo   camera frame -> detector start, and detector time
 Voice segments (latency*.csv):
     stt, first_word (LLM time to first token), total (end of speech -> first audio),
+    prompt_eval and model_load (Ollama's own timings, from 0.3.3), prompt tokens (median),
     stt_timeout_rate (share of turns where Whisper hit its timeout)
 Both: retry_rate (an answer mentioned undetected objects and was asked again) and
     blocked_rate (it did so twice and the "please try again" message was spoken).
@@ -32,8 +33,9 @@ from pathlib import Path
 
 import pandas as pd
 
-CAMERA = ["debounce", "queue_and_sentence", "first_word", "speech_start", "total", "frame_to_yolo", "yolo"]
-VOICE = ["stt", "first_word", "total"]
+CAMERA = ["debounce", "queue_and_sentence", "first_word", "speech_start", "total", "frame_to_yolo", "yolo",
+          "prompt_eval", "model_load"]
+VOICE = ["stt", "first_word", "total", "prompt_eval", "model_load"]
 
 
 def _load(pattern: str) -> pd.DataFrame:
@@ -61,6 +63,9 @@ def camera_segments(v: pd.DataFrame) -> pd.DataFrame:
         "total": v["e2e_ms"],
         "frame_to_yolo": v.get("frame_to_yolo_ms"),
         "yolo": v["detect_ms"],
+        "prompt_eval": v.get("llm_prompt_ms"),
+        "model_load": v.get("llm_load_ms"),
+        "prompt_tokens": v.get("llm_prompt_tokens"),
         "events": v["events"].fillna("") if "events" in v else "",
     })
     out["queue_and_sentence"] = out["total"] - out["debounce"] - out["first_word"] - out["speech_start"]
@@ -75,6 +80,9 @@ def voice_segments(t: pd.DataFrame) -> pd.DataFrame:
         "stt": t["stt_ms"],
         "first_word": t["llm_ttft_ms"],
         "total": t["e2e_ms"],
+        "prompt_eval": t.get("llm_prompt_ms"),
+        "model_load": t.get("llm_load_ms"),
+        "prompt_tokens": t.get("llm_prompt_tokens"),
         "stt_timeout": t["events"].fillna("").str.contains("stt_timeout"),
         "events": t["events"].fillna(""),
     })
@@ -89,6 +97,8 @@ def summarise(seg: pd.DataFrame, cols) -> dict:
             if len(s):
                 row[c] = {"median_s": round(s.median() / 1000, 2), "mean_s": round(s.mean() / 1000, 2),
                           "p95_s": round(s.quantile(0.95) / 1000, 2)}
+        if "prompt_tokens" in g and g["prompt_tokens"].notna().any():
+            row["prompt_tokens"] = float(pd.to_numeric(g["prompt_tokens"], errors="coerce").median())
         if "stt_timeout" in g:
             row["stt_timeout_rate"] = round(float(g["stt_timeout"].mean()), 3)
         if "events" in g:
@@ -144,6 +154,10 @@ def print_comparison(current: dict, baseline: dict | None) -> None:
             for n in names:
                 line += _fmt(builds[n].get(c, {}).get("median_s"), b).rjust(42)
             print(line)
+        if any("prompt_tokens" in builds[n] for n in names):
+            print(f"{'prompt tokens':<20}" + ("–".rjust(14) if base else "")
+                  + "".join((f"{builds[n]['prompt_tokens']:.0f}" if "prompt_tokens" in builds[n] else "–").rjust(42)
+                            for n in names))
         print(f"{'turns / comments':<20}" + (str(base.get('n', '–')).rjust(14) if base else "")
               + "".join(str(builds[n]["n"]).rjust(42) for n in names))
 

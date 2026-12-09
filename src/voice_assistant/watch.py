@@ -33,7 +33,7 @@ from .vision import SceneEvent, VisionWatcher
 
 VISION_COLUMNS = ["timestamp", "build", "event", "model", "imgsz", "detect_fps", "uplink_ms", "wait_ms",
                   "frame_to_yolo_ms", "detect_ms", "confirm_ms", "context_to_first_token_ms",
-                  "llm_ttft_ms", "tts_ttfa_ms", "text_display_ms", "e2e_text_ms", "e2e_ms",
+                  "llm_ttft_ms", "llm_prompt_tokens", "llm_prompt_ms", "llm_load_ms", "tts_ttfa_ms", "text_display_ms", "e2e_text_ms", "e2e_ms",
                   "events", "change", "reply"]
 
 
@@ -64,6 +64,9 @@ class VisionLatencyLogger:
             "confirm_ms": _ms(event.first_seen, event.confirmed),
             "context_to_first_token_ms": _ms(m("context_ready"), m("llm_first_token")),
             "llm_ttft_ms": _ms(m("llm_request"), m("llm_first_token")),
+            "llm_prompt_tokens": timer.llm_prompt_tokens,
+            "llm_prompt_ms": None if timer.llm_prompt_s is None else round(timer.llm_prompt_s * 1000, 1),
+            "llm_load_ms": None if timer.llm_load_s is None else round(timer.llm_load_s * 1000, 1),
             "tts_ttfa_ms": _ms(m("first_sentence"), m("tts_first_audio")),
             "text_display_ms": _ms(m("first_sentence"), m("text_shown")),
             "e2e_text_ms": _ms(event.first_seen, m("text_shown")),
@@ -76,8 +79,10 @@ class VisionLatencyLogger:
         return row
 
 
-def commentary_prompt(event: SceneEvent, scene: str) -> str:
-    return f"What changed: {event.describe()}\nWhat is in view now: {scene}"
+def commentary_prompt(event: SceneEvent, scene: str = "") -> str:
+    """Only the change, which already carries the new counts ("1 cup appeared (1 now)"). The full
+    view is left out: it made comments mention objects that hadn't changed, and costs tokens."""
+    return event.describe()
 
 
 def merge_events(older: SceneEvent, newer: SceneEvent) -> SceneEvent:
@@ -176,4 +181,5 @@ def run_watch(cfg: Config, watcher: VisionWatcher, assistant, logger: VisionLate
 def commentary_llm_config(cfg: Config):
     """Same model as the assistant, with the narrator prompt and no conversation memory."""
     return dataclasses.replace(cfg.llm, system_prompt=cfg.vision.commentary_prompt,
-                               max_history_turns=0, num_predict=40, temperature=cfg.vision.llm_temperature)
+                               max_history_turns=0, num_predict=cfg.vision.commentary_max_tokens,
+                               temperature=cfg.vision.llm_temperature)

@@ -43,7 +43,7 @@ The diagram above is the voice path only. The full set, including the iPad link,
 | --- | --- |
 | [docs/architecture.md](docs/architecture.md) | System context, function-to-tool mapping, voice, iPad link, vision, grounding and timing diagrams |
 | [docs/requirements/stakeholder-requirements.md](docs/requirements/stakeholder-requirements.md) | 36 stakeholder requirements and 6 design constraints, with status against 0.3.1 |
-| [docs/requirements/system-requirements.md](docs/requirements/system-requirements.md) | 67 system requirements traced to their stakeholder parents |
+| [docs/requirements/system-requirements.md](docs/requirements/system-requirements.md) | 68 system requirements traced to their stakeholder parents |
 | [docs/FMEA.md](docs/FMEA.md) | Failure modes and effects analysis with risk priority numbers |
 | [docs/perf/README.md](docs/perf/README.md) | Latency baseline and results by version |
 
@@ -225,6 +225,14 @@ Latency changes are tracked against a frozen baseline in [`docs/perf/`](docs/per
 python scripts/bench_detector.py --sizes 320 480 640
 ```
 
+To benchmark the language model's prompts (the 0.3.2 prompts against the current ones, for both models), with Ollama running:
+
+```
+python scripts/bench_prompts.py
+```
+
+It runs 15 fixed requests (scene comments, camera questions, general questions) per model and prompt version, writes `logs/bench_prompts.csv` and prints prompt tokens, time to first token and grounding failures. Allow 15–20 minutes on a CPU-only PC; `--models llama3.2:1b --repeats 1` takes about 5.
+
 This measures inference time at each image size. On a 2-core cloud CPU, YOLO26n took about 24 / 37 / 56 ms at 320 / 480 / 640. The default is 480, capped at 8 detections per second, so Whisper and Ollama still get CPU time. Use `vision.ignore_classes` to stop the assistant mentioning furniture.
 
 **How it stays sensible**
@@ -292,6 +300,7 @@ faster-whisper uses an NVIDIA GPU automatically if CUDA 12 cuBLAS and cuDNN 9 li
 - [x] 0.3.0: grounding check on camera answers (COCO classes, retry once, temperature 0)
 - [x] 0.3.1: no repeated comments for an unchanged scene
 - [x] 0.3.2: default model `llama3.2:1b` for a faster first word; model added to the build label
+- [x] 0.3.3: prompts halved, 2048-token context window, history trimmed to fit, Ollama prompt timings logged; prompt benchmark
 - [ ] Barge-in: stop speaking when the user starts talking
 - [ ] `docs/RESULTS.md` with benchmark results
 
@@ -315,6 +324,7 @@ src/voice_assistant/
   config.py       typed config loader
 scripts/plot_latency.py   latency budget chart + P50/P95 table
 scripts/bench_detector.py YOLO speed per model and image size on this PC
+scripts/bench_prompts.py   language model prompts: old against new, per model
 docs/FMEA.md              failure modes and effects analysis
 tests/                    unit and failure-injection tests
 ```

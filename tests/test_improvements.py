@@ -108,13 +108,13 @@ def test_new_defaults():
     assert cfg.stt.model == "base.en" and Config().stt.model == "base.en"
     assert cfg.vision.busy_fps == 1
     c = commentary_llm_config(cfg)
-    assert c.num_predict == 40 and "15 words" in c.system_prompt
+    assert c.num_predict == 24 and "12 words" in c.system_prompt
 
 
 # ------------------------------------------------------------------ tracking and comparison
 def test_build_label_is_logged(tmp_path):
     label = build_label(load_config(ROOT / "config.yaml"))
-    assert label.startswith("0.3.2") and "llm=llama3.2:1b" in label and "stt=base.en" in label
+    assert label.startswith("0.3.3") and "llm=llama3.2:1b ctx=2048" in label and "stt=base.en" in label
     LatencyLogger(tmp_path / "l.csv", "s", "l", "t", build=label).write(TurnTimer(turn=1))
     VisionLatencyLogger(str(tmp_path / "v.csv"), "m", 480, build=label).write(
         SceneEvent("camera_lost", {}, {}, 0, 0), TurnTimer(turn=1), 0)

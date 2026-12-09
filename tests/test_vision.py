@@ -226,7 +226,7 @@ def test_watch_mode_speaks_on_change_and_logs_latency(tmp_path):
     w = VisionWatcher(vcfg(), ScriptedSource([1] * 10 + [2] * 20), FakeDetector(), verbose=False).start()
     logger = VisionLatencyLogger(tmp_path / "v.csv", "fake", 480)
     assert run_watch(cfg, w, assistant, logger) == 1
-    assert "1 more person (2 now)" in llm.last_prompt and "2 people" in llm.last_prompt
+    assert llm.last_prompt == "1 more person (2 now)"          # the change only, with the new count
     rows = list(csv.DictReader((tmp_path / "v.csv").open(encoding="utf-8")))
     assert rows[0]["reply"] == "Someone else just joined you."
     assert float(rows[0]["e2e_ms"]) >= float(rows[0]["confirm_ms"]) > 0
@@ -256,10 +256,10 @@ def test_commentary_model_has_no_memory():
     assert c.max_history_turns == 0 and "camera" in c.system_prompt
 
 
-def test_commentary_prompt_contains_change_and_view():
-    ev = SceneEvent("change", {"cup": 2}, {"cup": 1}, 0, 1)
-    p = commentary_prompt(ev, "The camera currently sees: 1 cup (left).")
-    assert "1 fewer cup (1 now)" in p and "1 cup (left)" in p
+def test_commentary_prompt_is_the_change_only():
+    ev = SceneEvent("change", {"cup": 2, "laptop": 1}, {"cup": 1, "laptop": 1}, 0, 1)
+    p = commentary_prompt(ev, "The camera currently sees: 1 cup (left); 1 laptop (centre).")
+    assert p == "1 fewer cup (1 now)"          # unchanged objects (the laptop) are left out
 
 
 # ------------------------------------------------------------------ questions with the camera on
@@ -278,7 +278,7 @@ def test_questions_get_the_current_view_as_context():
     assistant.respond("What do you see?", t)
     w.stop()
     assert llm.last_prompt == "What do you see?"
-    assert "2 people" in llm.last_context and "mention no other objects" in llm.last_context
+    assert "2 people" in llm.last_context and "name only these objects" in llm.last_context
 
 
 def test_context_is_not_stored_in_conversation_history():

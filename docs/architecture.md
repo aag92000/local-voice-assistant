@@ -1,6 +1,6 @@
 # Architecture
 
-Version 0.3.2. Six diagrams describe the tool from the outside in: what runs where, which tool implements each function, and how voice, the iPad link, vision, grounding and timing work. Requirement IDs (StR, SyR) refer to [the requirements](requirements/).
+Version 0.3.3. Six diagrams describe the tool from the outside in: what runs where, which tool implements each function, and how voice, the iPad link, vision, grounding and timing work. Requirement IDs (StR, SyR) refer to [the requirements](requirements/).
 
 ## 1. System context
 
@@ -43,7 +43,7 @@ flowchart LR
 | Audio capture and playback | sounddevice (PC); Web Audio AudioWorklet (iPad) | `audio_io.py`, `web/index.html` | 16 kHz mono; iPad resamples 48 to 16 kHz |
 | End-of-question detection | Silero VAD (ONNX, bundled with faster-whisper) | `vad.py` | threshold 0.5, 2000 ms silence, 30 s cap |
 | Speech-to-text | faster-whisper | `stt.py` | base.en, int8, beam 1, 10 s timeout |
-| Reasoning | Ollama, llama3.2:1b | `llm.py` | temperature 0.3, 0 with camera; 200 tokens |
+| Reasoning | Ollama, llama3.2:1b | `llm.py` | context 2048 tokens; 3 turns of history, trimmed to fit; answers 120 tokens, comments 24; temperature 0.3, 0 with camera |
 | Sentence streaming | Own sentence splitter | `text_utils.py`, `pipeline.py` | 3 threads: main, TTS, playback |
 | Text-to-speech | Piper; Windows SAPI fallback | `tts.py` | en_GB alba medium |
 | iPad link | FastAPI, uvicorn, WebSocket, self-signed TLS | `server.py` | port 8443 |
@@ -120,7 +120,7 @@ flowchart TB
     SUM --> HOLD["Absence hold 4 s"]
     HOLD --> CHG["Change detector<br/>holds 1 s, max 1 comment per 8 s<br/>no reversal within 30 s"]
     CHG --> Q[("Event queue<br/>merged while waiting")]
-    Q --> COM["Commentary model<br/>temperature 0, 40 tokens"]
+    Q --> COM["Commentary model<br/>change only, temperature 0, 24 tokens"]
     COM --> GRD{"Grounding check<br/>objects before and after"}
     GRD -- pass --> OUT[Speak and show comment]
     GRD -- fail --> RET[Retry once]
@@ -153,7 +153,7 @@ Positions and actions are not checked yet (SyR-50).
 
 ## 7. Timing points
 
-Every row in the logs carries a build label, for example `0.3.2+<commit> llm=llama3.2:1b stt=base.en yolo=480@8` (SyR-54).
+Every row in the logs carries a build label, for example `0.3.3+<commit> llm=llama3.2:1b ctx=2048 stt=base.en yolo=480@8` (SyR-54).
 
 ```mermaid
 flowchart LR

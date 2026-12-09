@@ -461,17 +461,18 @@ def is_ipad_source(value) -> bool:
     return parse_source(value) == "ipad"
 
 
+def camera_context_text(scene: str) -> str:
+    """The camera rules and detector results added to a question while the camera is on."""
+    return ("Camera (object detector): " + scene + " Use this only if asked what you can see. Then name "
+            "only these objects, with these counts. You cannot see actions, poses or anything else; "
+            "if asked, say you can't tell.")
+
+
 def vision_context(watcher: "VisionWatcher", snap: Optional["SceneSnapshot"] = None) -> str:
     """Per-turn context for questions asked while the camera is on."""
     scene = (describe_scene(snap, time.perf_counter(), watcher.cfg.stale_after_s) if snap is not None
              else watcher.describe())
-    return ("You are connected to a camera with an object detector. Use this only when the question is "
-            "about what you can see. Rules for any answer about the camera: you know ONLY the objects "
-            "and counts listed below; mention no other objects (no doors, walls, windows, furniture or "
-            "decor) and use exactly the counts given; the detector cannot see actions, poses, "
-            "expressions, clothing or what people are doing, so if asked, say you can see the person "
-            "but can't tell that. Example: Q: What is the person doing? A: I can see one person in the "
-            "centre, but I can't tell what they're doing. Detector results: " + scene)
+    return camera_context_text(scene)
 
 
 class VisionContext:

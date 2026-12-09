@@ -70,6 +70,7 @@ NUMBERS = {"one": 1, "single": 1, "lone": 1, "two": 2, "second": 2, "both": 2, "
 NEGATIONS = {"no", "not", "none", "without", "nor", "never", "nobody", "nothing", "any", "cannot",
              "cant", "can't", "dont", "don't", "isnt", "isn't", "arent", "aren't", "devoid", "neither",
              "fewer", "lost"}
+DEPARTED = {"longer", "left", "gone", "disappeared", "removed", "vanished", "departed"}
 _MULTI = sorted((c for c in COCO_CLASSES if " " in c), key=len, reverse=True)
 _SINGLE = {c for c in COCO_CLASSES if " " not in c}
 
@@ -90,13 +91,14 @@ class Mention:
     count: Optional[int]        # a number said in front of it, if any
     plural: bool = False
     phrase: str = ""            # the words as written, for the feedback message
+    relative: bool = False      # "another cup", "more cups": at least one must be in view now
 
 
 def find_mentions(sentence: str) -> List[Mention]:
     text = sentence.lower().replace("’", "'")
     for name in _MULTI:                                    # "cell phone" before "phone"
         text = re.sub(rf"\b{name}(e?s)?\b", name.replace(" ", "_"), text)
-    words = re.findall(r"[a-z_']+", text)
+    words = re.findall(r"[a-z0-9_']+", text)
     mentions: List[Mention] = []
     for i, raw in enumerate(words):
         window = words[max(0, i - 4):i]
@@ -108,12 +110,15 @@ def find_mentions(sentence: str) -> List[Mention]:
         if cls is None and base not in UNDETECTABLE:
             continue
         prev = words[i - 1] if i else ""
-        count = NUMBERS.get(prev)
-        if prev in ("another", "more") and cls:
+        count = int(prev) if prev.isdigit() else NUMBERS.get(prev)   # "1 person" as well as "one person"
+        relative = prev in ("another", "more") and cls is not None
+        if count is not None and set(words[i + 1:i + 4]) & DEPARTED:
+            count = None                                   # "1 cup no longer in view": how many left
+        if relative:
             count = None                                   # relative: judged by the counts themselves
         plural = base != word or word in ("people", "men", "women", "children")
-        phrase = f"{prev} {word}" if count is not None else word
-        mentions.append(Mention(word, cls, count, plural, phrase))
+        phrase = f"{prev} {word}" if count is not None or relative else word
+        mentions.append(Mention(word, cls, count, plural, phrase, relative))
     return mentions
 
 
@@ -132,6 +137,9 @@ class GroundingCheck:
                 found.append(f"'{m.word}' (the camera cannot detect that)")
             elif m.cls not in allowed:
                 found.append(f"'{m.word}' (no {m.cls} was detected)")
+            elif m.relative and self.counts.get(m.cls, 0) == 0:
+                # "Another person has appeared" while nobody is in view.
+                found.append(f"'{m.phrase or m.word}' (the camera sees 0 {m.cls})")
             elif m.count is not None and m.count != self.counts.get(m.cls, 0):
                 # Also catches "there is one cell phone now" when the phone has just gone (0 now).
                 found.append(f"'{m.phrase}' (the camera sees {self.counts.get(m.cls, 0)} {m.cls})")

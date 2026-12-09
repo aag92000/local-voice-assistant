@@ -46,6 +46,24 @@ hysteresis per tracked object, a 4 s absence hold, and no comment when a change 
 within 30 s. Expect far fewer comments per session. "Gone" comments arrive about 4 s later by design, so
 `total` for those events rises. Suppressed flickers are counted as `flicker_suppressed` in /metrics.
 
+## Changes in 0.3.3 (shorter prompts, 2048-token context)
+
+The model's first word was the largest segment (3.3-4.1 s), and on a CPU much of it is the time taken to read the prompt.
+
+| Request | Prompt size in 0.3.2 | Prompt size in 0.3.3 |
+|---|---|---|
+| Scene comment | about 720 characters (rules plus the change and the full scene) | about 290 (shorter rules, the change only) |
+| Camera question | about 1,720 (rules, example, 6 history turns) | about 770 (shorter rules, 3 history turns) |
+| General question | about 1,080 (6 history turns) | about 530 (3 history turns) |
+
+- Context window fixed at 2048 tokens (`llm.num_ctx`) for every request and for the warm-up, so Ollama never reloads the model when it switches between questions and comments.
+- History trimmed to fit the window, oldest first. Ollama would otherwise drop the start of the prompt, where the rules are (FMEA #38).
+- Answers capped at 120 tokens, comments at 24.
+- The grounding check now reads counts written as digits ("1 person"), and rejects "another person" when nobody is in view. Both let wrong 1b comments through in 0.3.2.
+- Ollama's own `prompt_eval_count`, prompt processing time and load time are logged for every request (`llm_prompt_tokens`, `llm_prompt_ms`, `llm_load_ms`), and `compare_runs.py` reports them.
+
+To measure the prompts on their own, without a camera session: `python scripts/bench_prompts.py` (see the README).
+
 ## Changes in 0.3.2 (smaller language model)
 
 The default model is now `llama3.2:1b` instead of `llama3.2:3b`. "First word" (model first token) was

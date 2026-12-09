@@ -228,6 +228,9 @@ class Assistant:
                             timer.mark("llm_done", overwrite=True)
                             timer.llm_tokens = item.eval_count
                             timer.llm_eval_s = item.eval_duration_s
+                            timer.llm_prompt_tokens = getattr(item, "prompt_eval_count", None)
+                            timer.llm_prompt_s = getattr(item, "prompt_eval_duration_s", None)
+                            timer.llm_load_s = getattr(item, "load_duration_s", None)
                             for s in splitter.flush():
                                 send(s)
                             break
@@ -247,9 +250,8 @@ class Assistant:
                     if attempt + 1 < attempts:
                         timer.event("hallucination_retry")
                         self._log(f"[grounding] answer mentioned {problems}; asking again")
-                        prompt = (f"{user_text}\n\n(Your previous answer mentioned {problems}. The camera "
-                                  f"detected only: {check.allowed_text()}. Answer again using only those "
-                                  f"objects and counts, and say you can't tell if the question needs more.)")
+                        prompt = (f"{user_text}\n\n(Wrong: {problems}. The camera sees only "
+                                  f"{check.allowed_text()}. Answer again with only these.)")
                     else:
                         timer.event("hallucination_blocked")
                         self._log(f"[grounding] answer still mentioned {problems}; discarded")
