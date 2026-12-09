@@ -43,7 +43,7 @@ The diagram above is the voice path only. The full set, including the iPad link,
 | --- | --- |
 | [docs/architecture.md](docs/architecture.md) | System context, function-to-tool mapping, voice, iPad link, vision, grounding and timing diagrams |
 | [docs/requirements/stakeholder-requirements.md](docs/requirements/stakeholder-requirements.md) | 36 stakeholder requirements and 6 design constraints, with status against 0.3.1 |
-| [docs/requirements/system-requirements.md](docs/requirements/system-requirements.md) | 68 system requirements traced to their stakeholder parents |
+| [docs/requirements/system-requirements.md](docs/requirements/system-requirements.md) | 69 system requirements traced to their stakeholder parents |
 | [docs/FMEA.md](docs/FMEA.md) | Failure modes and effects analysis with risk priority numbers |
 | [docs/perf/README.md](docs/perf/README.md) | Latency baseline and results by version |
 
@@ -302,6 +302,7 @@ faster-whisper uses an NVIDIA GPU automatically if CUDA 12 cuBLAS and cuDNN 9 li
 - [x] 0.3.2: default model `llama3.2:1b` for a faster first word; model added to the build label
 - [x] 0.3.3: prompts halved, 2048-token context window, history trimmed to fit, Ollama prompt timings logged; prompt benchmark
 - [x] 0.3.4: back to `llama3.2:3b`; comment prompt without an example; camera context after the history so Ollama can reuse the cached prompt start; check reads "two now"
+- [x] 0.3.5: scene comments built from templates in code ("A cup appeared."), no language model
 - [ ] Barge-in: stop speaking when the user starts talking
 - [ ] `docs/RESULTS.md` with benchmark results
 

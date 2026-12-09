@@ -68,7 +68,9 @@ def camera_segments(v: pd.DataFrame) -> pd.DataFrame:
         "prompt_tokens": v.get("llm_prompt_tokens"),
         "events": v["events"].fillna("") if "events" in v else "",
     })
-    out["queue_and_sentence"] = out["total"] - out["debounce"] - out["first_word"] - out["speech_start"]
+    # Template comments (0.3.5+) have no model step: count it as 0 rather than losing the row.
+    out["queue_and_sentence"] = (out["total"] - out["debounce"] - out["first_word"].fillna(0)
+                                 - out["speech_start"])
     return out.dropna(subset=["total"])
 
 

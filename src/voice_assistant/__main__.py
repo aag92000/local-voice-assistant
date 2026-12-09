@@ -227,12 +227,13 @@ def _watch(cfg, args) -> int:
 
     print("Starting up...")
     llm = OllamaChat(commentary_llm_config(cfg))
-    try:
-        llm.check()
-    except RuntimeError as exc:
-        print(f"\nERROR: {exc}")
-        return 1
-    llm.warm_up()
+    if cfg.vision.commentary == "llm":           # template comments don't use the model at all
+        try:
+            llm.check()
+        except RuntimeError as exc:
+            print(f"\nERROR: {exc}")
+            return 1
+        llm.warm_up()
     tts, tts_fallback = build_tts(cfg.tts)
     assistant = Assistant(cfg, None, llm, tts, tts_fallback, Speaker(cfg.audio, mute=args.mute))
     assistant.on_text = console_text_printer()

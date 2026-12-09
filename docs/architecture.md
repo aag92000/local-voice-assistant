@@ -1,6 +1,6 @@
 # Architecture
 
-Version 0.3.4. Six diagrams describe the tool from the outside in: what runs where, which tool implements each function, and how voice, the iPad link, vision, grounding and timing work. Requirement IDs (StR, SyR) refer to [the requirements](requirements/).
+Version 0.3.5. Six diagrams describe the tool from the outside in: what runs where, which tool implements each function, and how voice, the iPad link, vision, grounding and timing work. Requirement IDs (StR, SyR) refer to [the requirements](requirements/).
 
 ## 1. System context
 
@@ -109,7 +109,7 @@ sequenceDiagram
 
 ## 5. Vision pipeline
 
-Detection runs continuously; questions read the latest summary, and scene changes produce spoken comments.
+Detection runs continuously; questions read the latest summary, and scene changes produce spoken comments built from the counts in code, without the language model.
 
 ```mermaid
 flowchart TB
@@ -120,10 +120,8 @@ flowchart TB
     SUM --> HOLD["Absence hold 4 s"]
     HOLD --> CHG["Change detector<br/>holds 1 s, max 1 comment per 8 s<br/>no reversal within 30 s"]
     CHG --> Q[("Event queue<br/>merged while waiting")]
-    Q --> COM["Commentary model<br/>change only, temperature 0, 24 tokens"]
-    COM --> GRD{"Grounding check<br/>objects before and after"}
-    GRD -- pass --> OUT[Speak and show comment]
-    GRD -- fail --> RET[Retry once]
+    Q --> COM["Template comment, no model<br/>A cup appeared. / Two cups left; none now."]
+    COM --> OUT[Speak and show comment]
     SUM --> CTX["Camera context<br/>for questions"]
     CTX --> ASK[Voice pipeline]
     BUSY["Busy flag<br/>STT or model working"] -.-> YOLO
@@ -131,7 +129,7 @@ flowchart TB
 
 ## 6. Grounding check
 
-Each sentence of a camera answer is checked before it is shown or spoken (SyR-45 to SyR-49).
+Each sentence of a camera answer is checked before it is shown or spoken (SyR-45 to SyR-49). Template comments don't need the check: they are built from the detector's counts.
 
 ```mermaid
 flowchart TB
@@ -153,7 +151,7 @@ Positions and actions are not checked yet (SyR-50).
 
 ## 7. Timing points
 
-Every row in the logs carries a build label, for example `0.3.4+<commit> llm=llama3.2:3b ctx=2048 stt=base.en yolo=480@8` (SyR-54).
+Every row in the logs carries a build label, for example `0.3.5+<commit> llm=llama3.2:3b ctx=2048 stt=base.en yolo=480@8` (SyR-54).
 
 ```mermaid
 flowchart LR

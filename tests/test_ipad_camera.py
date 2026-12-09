@@ -131,7 +131,8 @@ def test_scene_change_on_ipad_camera_is_spoken_on_ipad(tmp_path):
         msgs = read_until(ws, back_to_listening_after("commentary"))
     start = next(m for m in msgs if m["type"] == "commentary_start")
     assert start["change"] == "1 more person (2 now)"
-    assert [m["text"] for m in msgs if m["type"] == "text_chunk"] == ["Someone has joined you."]
+    # Template comment (0.3.5): built from the counts, not written by the model.
+    assert [m["text"] for m in msgs if m["type"] == "text_chunk"] == ["Another person appeared; two now."]
     assert len([m for m in msgs if m["type"] == "audio"]) == 1       # its audio follows the text
     done = next(m for m in msgs if m["type"] == "commentary")
     assert done["latency"]["e2e_ms"] is not None

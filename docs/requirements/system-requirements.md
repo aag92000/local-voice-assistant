@@ -2,13 +2,13 @@
 
 As of 9 December 2026 · Owner: Agish George · Exported from the requirements doc; parents are in [stakeholder-requirements.md](stakeholder-requirements.md).
 
-68 system requirements allocate the 36 stakeholder requirements and 6 design constraints to eight parts of the tool. Against version 0.3.4, 64 are met, 1 is partly met, 2 are not met and 1 is not measured.
+69 system requirements allocate the 36 stakeholder requirements and 6 design constraints to eight parts of the tool. Against version 0.3.5, 65 are met, 1 is partly met, 2 are not met and 1 is not measured.
 
 ## How to read
 
-Each system requirement states what the tool must do in measurable terms, using the values in config.yaml for version 0.3.4.
+Each system requirement states what the tool must do in measurable terms, using the values in config.yaml for version 0.3.5.
 
-- **ID:** SyR-01 to SyR-68, grouped by the part of the tool that implements them. The parts are shown in [docs/architecture.md](../architecture.md).
+- **ID:** SyR-01 to SyR-69, grouped by the part of the tool that implements them. The parts are shown in [docs/architecture.md](../architecture.md).
 - **Parent:** the stakeholder requirements (StR) or design constraints (C) the requirement serves. "Added" marks the 6 requirements introduced by design with no stakeholder parent; the reason for each is given below.
 - **Verification:** Test (unit or integration test in the repository), Log (analysis of measured runs), Inspection (code, config or documents) or Demonstration (run on the owner's PC and iPad).
 - **Status:** against version 0.3.1. A system requirement can be met while its stakeholder parent is not; for example, the 10 s speech-recognition timeout works as specified, yet questions are still lost (StR-09).
@@ -40,7 +40,7 @@ SyR-09 is not measured because utterance length is not yet logged (see SyR-58).
 | SyR-13 | The system shall instruct the model to answer in short spoken sentences, with no markdown, lists, code or emoji. | StR-06 | Inspection | Met |
 | SyR-14 | The system shall give the model up to the last 3 question-and-answer turns as conversation context, dropping the oldest first when the prompt would not fit the context window (SyR-68). | Added | Test | Met |
 | SyR-15 | The system shall keep the model loaded in memory for 30 min after each request. | StR-11 | Inspection | Met |
-| SyR-16 | The system shall limit an answer to 120 tokens and a camera comment to 24 tokens, and shall send a comment request with the change only, not the full scene. | StR-11, StR-22 | Inspection | Met |
+| SyR-16 | The system shall limit an answer to 120 tokens; where comments are set to be written by the model, it shall limit a comment to 24 tokens and send the change only, not the full scene. | StR-11, StR-22 | Inspection | Met |
 | SyR-17 | If the model has produced no text 10 s after the end of the question, then the system shall say "Give me a moment." once, and shall not say it before 10 s. | StR-08 | Test | Met |
 | SyR-18 | If the model has produced no text 30 s after the end of the question, then the system shall apologise, cancel the request and return to listening. | StR-34 | Test | Met |
 | SyR-19 | If the model stops producing text for 10 s after it has started, then the system shall say that it lost its train of thought and return to listening. | StR-34 | Test | Met |
@@ -84,6 +84,7 @@ SyR-09 is not measured because utterance length is not yet logged (see SyR-58).
 | SyR-42 | The system shall summarise the scene as object counts with a left, centre or right position, and shall add that summary to any question about the camera view, in the question itself after the conversation history, so that the system prompt and history stay unchanged between views. | StR-17 | Test | Met |
 | SyR-43 | The system shall run one detection on a blank image at start-up, before processing real frames. | Added | Test | Met |
 | SyR-44 | The system shall ignore any object classes listed in the configuration. | StR-20 | Test | Met |
+| SyR-69 | When a scene change is confirmed, the system shall build the spoken comment from the detector's counts with fixed sentence templates, without the language model, grouping objects that appeared and objects that left ("A cup appeared.", "Two cups left; none now."). | StR-19, StR-22, StR-23 | Test | Met |
 
 SyR-41 is partly met: 14% of comments in the 0.3.1 run still reversed the previous one within 30 s.
 
@@ -97,7 +98,7 @@ SyR-41 is partly met: 14% of comments in the 0.3.1 run still reversed the previo
 | SyR-48 | The system shall run the check before a sentence is displayed or spoken. | StR-26 | Test | Met |
 | SyR-49 | If a sentence fails the check, then the system shall ask the model once more, naming the rejected words and the detected objects; if the second answer also fails, then it shall discard it and say that the model described things the camera did not detect and ask the user to try again. | StR-24, StR-25 | Test | Met |
 | SyR-50 | The check shall reject a sentence that states a position or action the detector did not report. | StR-23 | Test | Not met |
-| SyR-51 | For a scene comment, the check shall accept the objects present both before and after the change. | StR-19, StR-23 | Test | Met |
+| SyR-51 | For a scene comment written by the model, the check shall accept the objects present both before and after the change. | StR-19, StR-23 | Test | Met |
 
 SyR-50 is not met: positions and actions are not checked today (open point in the stakeholder requirements).
 
@@ -169,11 +170,11 @@ Every stakeholder requirement and design constraint is covered by at least one s
 | StR-16 | Encrypted Wi-Fi link | SyR-24 |
 | StR-17 | Detect objects and answer | SyR-35, 42 |
 | StR-18 | Choice of camera source | SyR-32 |
-| StR-19 | Comment on scene changes | SyR-40, 51 |
+| StR-19 | Comment on scene changes | SyR-40, 51, 69 |
 | StR-20 | No repeated comments | SyR-37, 38, 39, 40, 41, 44 |
 | StR-21 | Camera does not slow answers | SyR-27, 36 |
-| StR-22 | Prompt, current comments | SyR-16, 33, 40 |
-| StR-23 | Only detected objects | SyR-20, 45, 46, 47, 50, 51, 68 |
+| StR-22 | Prompt, current comments | SyR-16, 33, 40, 69 |
+| StR-23 | Only detected objects | SyR-20, 45, 46, 47, 50, 51, 68, 69 |
 | StR-24 | Retry once | SyR-49 |
 | StR-25 | Hallucination message | SyR-49 |
 | StR-26 | Failed sentences not shown or spoken | SyR-48 |

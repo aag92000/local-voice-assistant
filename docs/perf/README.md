@@ -46,6 +46,18 @@ hysteresis per tracked object, a 4 s absence hold, and no comment when a change 
 within 30 s. Expect far fewer comments per session. "Gone" comments arrive about 4 s later by design, so
 `total` for those events rises. Suppressed flickers are counted as `flicker_suppressed` in /metrics.
 
+## Changes in 0.3.5 (template comments)
+
+Scene comments are now built in code from the detector's counts, without the language model (`vision.commentary: template`,
+the default). "1 cup appeared (1 now)" becomes "A cup appeared."; two cups leaving becomes "Two cups left; none now."
+Changes of one kind are grouped: "A bed and two chairs appeared. The dining table and the potted plant left."
+- No model step: the 1-2 s first word, the 2-4 s of writing, retries and the grounding check are gone for comments.
+  Change to speech should be about the 1 s confirmation plus speech synthesis.
+- A template comment can only name objects the detector reported (a test checks every combination of counts).
+- The model is no longer loaded in `--watch` mode, and Ollama is free for questions while comments are spoken.
+- `vision.commentary: llm` brings back model-written comments for comparison. Template rows carry `template` in the
+  `events` column, and their model columns are empty.
+
 ### Prompt benchmark, 9 Dec 2026, 13:00 (llama3.2:3b, 0.3.2 vs 0.3.3 vs 0.3.4 prompts)
 
 | llama3.2:3b | 0.3.2 | 0.3.3 | 0.3.4 |

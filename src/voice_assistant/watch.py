@@ -29,7 +29,7 @@ from pathlib import Path
 
 from .config import Config
 from .latency import CsvLog, TurnTimer
-from .vision import SceneEvent, VisionWatcher
+from .vision import SceneEvent, VisionWatcher, plural
 
 VISION_COLUMNS = ["timestamp", "build", "event", "model", "imgsz", "detect_fps", "uplink_ms", "wait_ms",
                   "frame_to_yolo_ms", "detect_ms", "confirm_ms", "context_to_first_token_ms",
@@ -86,6 +86,57 @@ def commentary_prompt(event: SceneEvent, scene: str = "") -> str:
     return "Change: " + event.describe()
 
 
+_WORDS = ["none", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"]
+
+
+def _num(n: int) -> str:
+    return _WORDS[n] if 0 <= n < len(_WORDS) else str(n)
+
+
+def _a(name: str) -> str:
+    return ("an " if name[0] in "aeiou" else "a ") + name
+
+
+def _join(items) -> str:
+    items = list(items)
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+
+
+def _cap(s: str) -> str:
+    return s[0].upper() + s[1:]
+
+
+def comment_text(event: SceneEvent) -> str:
+    """The spoken comment for a scene change, built from the detector's counts alone, so it cannot
+    mention anything that wasn't detected. "1 cup appeared (1 now)" -> "A cup appeared.";
+    two cups leaving -> "Two cups left; none now." Changes of one kind are grouped into one sentence."""
+    if event.kind != "change":
+        return event.describe()
+    appeared, left, sentences = [], [], []
+    for name in sorted(set(event.before) | set(event.after)):
+        b, a = event.before.get(name, 0), event.after.get(name, 0)
+        if b == 0 and a > 0:
+            appeared.append(_a(name) if a == 1 else f"{_num(a)} {plural(name, a)}")
+        elif a == 0 and b > 0:
+            left.append((name, b))
+        elif a > b:
+            d = a - b
+            first = f"another {name}" if d == 1 else f"{_num(d)} more {plural(name, d)}"
+            sentences.append(f"{first} appeared; {_num(a)} now.")
+        elif a < b:
+            d = b - a
+            first = _a(name) if d == 1 else f"{_num(d)} {plural(name, d)}"
+            sentences.append(f"{first} left; {_num(a)} now.")
+    if appeared:
+        sentences.insert(0, f"{_join(appeared)} appeared.")
+    if len(left) == 1:
+        name, b = left[0]
+        sentences.append(f"the {name} left." if b == 1 else f"{_num(b)} {plural(name, b)} left; none now.")
+    elif left:
+        sentences.append(_join(f"the {n}" if b == 1 else f"{_num(b)} {plural(n, b)}" for n, b in left) + " left.")
+    return " ".join(_cap(s) for s in sentences) or "Nothing changed."
+
+
 def merge_events(older: SceneEvent, newer: SceneEvent) -> SceneEvent:
     """Two changes that queued up while the assistant was busy become one comment, from the
     scene before the first to the scene after the last."""
@@ -111,9 +162,17 @@ def handle_event(event: SceneEvent, scene: str, assistant, logger: VisionLatency
         timer.event(f"coalesced_{skipped}")
     if verbose:
         print(f"\n[vision] {event.describe()}")
+    vision_cfg = getattr(getattr(assistant, "cfg", None), "vision", None)
+    template = getattr(vision_cfg, "commentary", "template") != "llm"
     if event.kind != "change":
         assistant.say(event.describe(), timer)
         timer.reply = event.describe()
+    elif template:
+        # Built from the detector's counts: no model call, nothing to check, nothing to invent.
+        timer.event("template")
+        assistant.announce(comment_text(event), timer)
+        if verbose and assistant.on_text is None:
+            print(f"Assistant: {timer.reply}")
     else:
         prompt = commentary_prompt(event, scene)
         timer.mark("context_ready")

@@ -69,7 +69,9 @@ vision:                       # Phase 5: webcam -> object detection -> reasoning
   max_fps: 8                  # cap on detections per second, to leave CPU for Whisper and Ollama
   busy_fps: 1                 # while Whisper or the model is working, slow detection to this (0 = don't)
   llm_temperature: 0          # temperature for every answer or comment that uses the camera (0 = no invention)
-  commentary_max_tokens: 24   # cap on a spoken scene comment (one sentence of at most 12 words)
+  commentary: template        # template: comments built in code ("A cup appeared."), no model, can't invent anything
+                              # llm: comments written by the language model (slower, sometimes wrong)
+  commentary_max_tokens: 24   # llm comments only: cap on a spoken comment
   min_conf: 0.5               # a new object must reach this confidence to be counted
   keep_conf: 0.3              # ...but an object already being tracked stays counted down to this
   absence_hold_s: 4.0         # an object counts as gone only after it has been missing this long

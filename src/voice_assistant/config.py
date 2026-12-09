@@ -100,6 +100,7 @@ class VisionConfig:
     ipad_width: int = 640
     ipad_jpeg_quality: float = 0.7
     ipad_facing: str = "environment"
+    commentary: str = "template"          # template = sentences built in code; llm = written by the model
     commentary_max_tokens: int = 24
     commentary_prompt: str = (
         "You are told what a camera's object detector saw change. Say it in one sentence of at most "

@@ -215,8 +215,9 @@ def test_slow_camera_start_is_not_announced():
 
 
 # ------------------------------------------------------------------ watch mode end to end
-def make_assistant(reply="Someone else just joined you."):
+def make_assistant(reply="Someone else just joined you.", commentary="llm"):
     cfg = Config()
+    cfg.vision.commentary = commentary
     llm = FakeLLM(tokens(reply) + [(0, Done(6, 0.1))])
     return cfg, Assistant(cfg, None, llm, FakeTTS(), None, FakeSpeaker(), verbose=False), llm
 
@@ -240,6 +241,51 @@ def test_queued_changes_are_coalesced(tmp_path):
     w.events.put(SceneEvent("change", {"person": 1}, {"person": 2}, 2.0, 2.1))
     run_watch(cfg, w, assistant, VisionLatencyLogger(tmp_path / "v.csv", "fake", 480), max_events=1)
     assert "2 people appeared (2 now)" in llm.last_prompt          # one comment covering both changes
+
+
+def test_template_comment_is_spoken_without_the_model(tmp_path):
+    cfg, assistant, llm = make_assistant(commentary="template")
+    w = VisionWatcher(vcfg(), ScriptedSource([1] * 10 + [2] * 20), FakeDetector(), verbose=False).start()
+    logger = VisionLatencyLogger(tmp_path / "v.csv", "fake", 480)
+    assert run_watch(cfg, w, assistant, logger) == 1
+    assert not hasattr(llm, "last_prompt")                       # the model was never asked
+    assert assistant.tts.spoken == ["Another person appeared; two now."]
+    row = list(csv.DictReader((tmp_path / "v.csv").open(encoding="utf-8")))[0]
+    assert row["reply"] == "Another person appeared; two now." and "template" in row["events"]
+    assert row["llm_ttft_ms"] == "" and float(row["e2e_ms"]) >= float(row["confirm_ms"]) > 0
+
+
+def test_template_comments_match_the_examples():
+    from voice_assistant.watch import comment_text
+
+    def say(before, after):
+        return comment_text(SceneEvent("change", before, after, 0, 0))
+
+    assert say({}, {"cup": 1}) == "A cup appeared."
+    assert say({"cup": 2}, {}) == "Two cups left; none now."
+    assert say({"person": 1}, {}) == "The person left."
+    assert say({"cup": 1}, {"cup": 2}) == "Another cup appeared; two now."
+    assert say({"cup": 3}, {"cup": 1}) == "Two cups left; one now."
+    assert say({}, {"apple": 1, "umbrella": 2}) == "An apple and two umbrellas appeared."
+    assert say({"bottle": 1, "dining table": 1, "cup": 2}, {"bottle": 1, "chair": 1}) == (
+        "A chair appeared. Two cups and the dining table left.")
+
+
+def test_template_comments_only_name_detected_objects():
+    """Every object word in a template comment is one the detector reported before or after."""
+    import itertools
+
+    from voice_assistant.grounding import GroundingCheck
+    from voice_assistant.watch import comment_text
+
+    names = ["person", "cup", "cell phone", "dining table", "umbrella"]
+    for b, a in itertools.product(range(4), repeat=2):
+        for name in names:
+            before = {name: b} if b else {}
+            after = {name: a, "laptop": 1} if a else {"laptop": 1}
+            text = comment_text(SceneEvent("change", before, after, 0, 0))
+            for sentence in text.split(". "):
+                assert not GroundingCheck(counts=after, also_allowed=set(before)).problems(sentence), text
 
 
 def test_camera_lost_is_announced_without_the_llm(tmp_path):

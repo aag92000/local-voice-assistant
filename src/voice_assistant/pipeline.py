@@ -282,6 +282,22 @@ class Assistant:
         except Exception as exc:  # noqa: BLE001 - a display problem must not stop the answer
             self._log(f"[display] {exc}")
 
+    def announce(self, text: str, timer: TurnTimer) -> None:
+        """Show and speak a ready-made sentence (template scene comments): no model involved.
+        Marks the same points as a model reply, so the latency logs stay comparable."""
+        timer.mark("first_sentence")
+        self._show_text(text, timer)
+        self._show_text(None, timer)
+        timer.reply = text
+        audio, sr = self._synthesize(text, timer)
+        timer.mark("tts_first_audio")
+        try:
+            self.speaker.play(audio, sr, on_start=lambda: timer.mark("playback_start"), text=text)
+        except Exception as exc:  # noqa: BLE001
+            timer.event("playback_error")
+            self._log(f"[audio] playback failed ({exc.__class__.__name__}: {exc})")
+            print(f"Assistant (text only): {text}")
+
     def say(self, text: str, timer: Optional[TurnTimer] = None) -> None:
         """Speak a fixed phrase (fallback messages, greetings)."""
         audio, sr = self._synthesize(text, timer)
