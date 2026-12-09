@@ -175,3 +175,55 @@ def test_logs_say_known_person_instead_of_names(tmp_path):
 def test_names_can_be_logged_if_chosen():
     set_known_names(["Dad"], log_names=True)
     assert redact("Dad appeared.") == "Dad appeared."
+
+
+# ----------------------------------------------------------------------------- names in announcements (0.4.1)
+class PersonWhenLit:
+    """A tracked person whenever the frame isn't black. Pixel value 1 = Dad's face, 5 = a face nobody enrolled."""
+
+    def detect(self, f):
+        return [Detection("person", 0.9, (100, 100, 300, 400), 5)] if f[0, 0, 0] else []
+
+
+def run_events(tmp_path, script, wait_s, n):
+    from test_vision import ScriptedSource, vcfg
+
+    rec = FaceRecognizer(FakeEngine(), gallery(tmp_path, Dad=1), recheck_unknown_s=0, announce_wait_s=wait_s)
+    w = VisionWatcher(vcfg(absence_hold_s=0, repeat_window_s=0), ScriptedSource(script), PersonWhenLit(),
+                      verbose=False, faces=rec).start()
+    events = [w.events.get(timeout=3) for _ in range(n)]
+    w.stop()
+    return events
+
+
+def test_announcement_waits_briefly_for_the_name(tmp_path):
+    # The face is turned away for the first 0.4 s, then recognised: one announcement, with the name.
+    (ev,) = run_events(tmp_path, [0] * 10 + [5] * 20 + [1] * 60, wait_s=2.0, n=1)
+    assert ev.kind == "change" and comment_text(ev) == "Dad appeared."
+
+
+def test_a_name_that_comes_later_is_announced_once(tmp_path):
+    ev1, ev2 = run_events(tmp_path, [0] * 10 + [5] * 30 + [1] * 60, wait_s=0, n=2)
+    assert comment_text(ev1) == "A person appeared."
+    assert ev2.kind == "recognised" and comment_text(ev2) == "Dad is here."
+
+
+def test_merged_changes_keep_their_names():
+    from voice_assistant.watch import merge_events
+
+    a = SceneEvent("change", {}, {"person": 1}, 0, 1, names_after=())
+    b = SceneEvent("recognised", {"person": 1}, {"person": 1}, 2, 2, names_after=("Dad",))
+    assert comment_text(merge_events(a, b)) == "Dad appeared."
+    c = SceneEvent("change", {"person": 1}, {"person": 1, "cup": 1}, 3, 4, names_before=("Dad",), names_after=("Dad",))
+    merged = merge_events(merge_events(a, b), c)
+    assert merged.names_after == ("Dad",) and comment_text(merged) == "Dad and a cup appeared."
+
+
+def test_log_hides_names_in_the_change_column_too(tmp_path):
+    set_known_names(["Dad"])
+    vlog = VisionLatencyLogger(tmp_path / "v.csv", "fake", 480)
+    t = TurnTimer(turn=1)
+    t.reply = "Dad is here."
+    vlog.write(SceneEvent("recognised", {"person": 1}, {"person": 1}, 0, 0, names_after=("Dad",)), t, 4.0)
+    row = next(csv.DictReader((tmp_path / "v.csv").open(encoding="utf-8")))
+    assert row["change"] == "known person is here." and row["reply"] == "known person is here."

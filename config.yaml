@@ -99,6 +99,8 @@ faces:                        # recognise the people in your home (enrol them fr
   recheck_known_s: 10         # how often a named person's face is checked again
   recheck_unknown_s: 2        # how often an unknown person's face is tried again
   max_faces_per_frame: 2      # caps the CPU time spent on faces in any one frame
+  announce_wait_s: 2.0        # when someone appears, wait up to this long for their name before announcing
+  announce_recognised: true   # if the name comes later, say "Dad is here." (once per visit)
   log_names: false            # false: log files say "known person" instead of names
 
 logging:

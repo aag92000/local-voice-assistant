@@ -253,6 +253,8 @@ The camera can tell the people in your home apart: comments say "Dad appeared." 
 
 **Add people from the iPad.** Open the assistant page on the iPad and tap **People**. Type a name, choose 5–20 photos of that person from the photo library (face clearly visible, ideally one person per photo, different days and lighting), and tap **Add photos**. The page reports how many photos were used; photos without a usable face are skipped. Repeat for each person. The first time, the PC downloads the two OpenCV face models (about 37 MB) into `models/`.
 
+**Announcements.** When someone appears, the assistant waits up to 2 s (`faces.announce_wait_s`) for their face to be recognised, so it can say "Dad appeared." rather than "A person appeared." If the face is only recognised later (they were facing away at first), it says "Dad is here." once, and not again for the same person within 30 s.
+
 **How it works.** When YOLO finds a person, OpenCV's YuNet looks for a face inside their box and OpenCV's SFace turns it into a fingerprint of 128 numbers, which is compared with the enrolled people. A name is given only if the match is close enough (`faces.match_threshold`) and clearly better than the next person (`faces.margin`); otherwise the person stays "not recognised", because a wrong name is worse than none. Each tracked person is checked when they appear, then every 2 s while unknown and every 10 s once named, at most two faces per frame, so recognition adds little to the camera loop. A face needs to be reasonably front-on and big enough: someone facing away, or far from the camera, stays unrecognised.
 
 **Privacy.** Photos are never stored: the PC keeps only the fingerprints, in `faces/gallery.npz`, which (like `models/`) is excluded from git. Log files write "known person" instead of names (`faces.log_names: false`). To remove someone, tap **Delete** next to their name on the iPad, or run:
@@ -330,6 +332,7 @@ faster-whisper uses an NVIDIA GPU automatically if CUDA 12 cuBLAS and cuDNN 9 li
 - [x] 0.3.7: camera window on the PC with boxes and class names (green counted, grey below threshold), on by default
 - [x] 0.3.8: camera rules only for questions about the camera; tighter camera-question test; iPad comments shown once
 - [x] 0.4.0: recognises enrolled household members (OpenCV YuNet + SFace); enrol from iPad photos; logs say "known person"
+- [x] 0.4.1: names in announcements: waits up to 2 s for a face, says "Dad is here." if recognised later, names kept when changes merge
 - [ ] Barge-in: stop speaking when the user starts talking
 - [ ] `docs/RESULTS.md` with benchmark results
 

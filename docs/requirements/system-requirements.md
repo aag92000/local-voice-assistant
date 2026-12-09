@@ -2,11 +2,11 @@
 
 As of 9 December 2026 · Owner: Agish George · Exported from the requirements doc; parents are in [stakeholder-requirements.md](stakeholder-requirements.md).
 
-75 system requirements allocate the 39 stakeholder requirements and 6 design constraints to eight parts of the tool. Against version 0.4.0, 69 are met, 1 is partly met, 2 are not met and 3 are not measured.
+75 system requirements allocate the 39 stakeholder requirements and 6 design constraints to eight parts of the tool. Against version 0.4.1, 69 are met, 1 is partly met, 2 are not met and 3 are not measured.
 
 ## How to read
 
-Each system requirement states what the tool must do in measurable terms, using the values in config.yaml for version 0.4.0.
+Each system requirement states what the tool must do in measurable terms, using the values in config.yaml for version 0.4.1.
 
 - **ID:** SyR-01 to SyR-75, grouped by the part of the tool that implements them. The parts are shown in [docs/architecture.md](../architecture.md).
 - **Parent:** the stakeholder requirements (StR) or design constraints (C) the requirement serves. "Added" marks the 6 requirements introduced by design with no stakeholder parent; the reason for each is given below.
@@ -89,7 +89,7 @@ SyR-09 is not measured because utterance length is not yet logged (see SyR-58).
 | SyR-71 | While vision is running with the window setting on (the default), the system shall show on the PC the latest frame with a box, class name, confidence and tracking number for each detection, green for counted objects and grey for detections below the counting threshold, with the counts, YOLO time and frame rate; if the window cannot be opened, the system shall say so once and carry on without it. | StR-37 | Test; Demonstration | Met |
 | SyR-72 | The iPad page shall let the user add a person by name from photos in the photo library, converting each to JPEG; the PC shall keep only a face fingerprint from the largest face in each photo, skip photos without a usable face, and report how many were used. | StR-38, StR-39 | Test | Met |
 | SyR-73 | The system shall name a tracked person only when their face matches an enrolled person with a similarity of at least 0.42 and at least 0.05 more than any other person, checking each person track when it appears, then every 2 s while unknown and every 10 s once named, and at most 2 faces per frame. | StR-38 | Test; Log | Not measured |
-| SyR-74 | The system shall use recognised names in template comments ("Dad appeared."), in the detector results given to camera questions, and on the camera window; the check shall reject an answer naming an enrolled person who is not recognised in view. | StR-38, StR-23 | Test | Met |
+| SyR-74 | When a person appears, the system shall wait up to 2 s for their face to be recognised before announcing, and if the name comes later shall announce it once ("Dad is here.", not repeated within 30 s); it shall use recognised names in template comments ("Dad appeared."), including merged ones, in the detector results given to camera questions, and on the camera window; the check shall reject an answer naming an enrolled person who is not recognised in view. | StR-38, StR-23 | Test | Met |
 | SyR-75 | The system shall store face fingerprints only in faces/, excluded from git, delete a person's data on request from the iPad page or scripts/faces.py, and write "known person" instead of enrolled names in log files unless faces.log_names is set. | StR-39 | Test; Inspection | Met |
 
 SyR-41 is partly met: 14% of comments in the 0.3.1 run still reversed the previous one within 30 s.

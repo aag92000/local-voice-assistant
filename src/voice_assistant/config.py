@@ -130,6 +130,8 @@ class FacesConfig:
     recheck_known_s: float = 10.0
     recheck_unknown_s: float = 2.0
     max_faces_per_frame: int = 2
+    announce_wait_s: float = 2.0           # hold "a person appeared" up to this long for their name
+    announce_recognised: bool = True       # say "Dad is here." if the name comes after the announcement
     log_names: bool = False                # False: logs say "known person" instead of names
 
 

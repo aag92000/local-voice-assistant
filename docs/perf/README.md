@@ -46,6 +46,13 @@ hysteresis per tracked object, a 4 s absence hold, and no comment when a change 
 within 30 s. Expect far fewer comments per session. "Gone" comments arrive about 4 s later by design, so
 `total` for those events rises. Suppressed flickers are counted as `flicker_suppressed` in /metrics.
 
+## Changes in 0.4.1 (names in announcements)
+
+The 15:15 session announced "A person appeared." 1.5 s after the person came into view, before their face was
+recognised; the name then showed only in the window. Now an announcement for someone who appears unrecognised waits
+up to 2 s for their name (that time is included in change to speech), and a name that comes later is announced as
+"Dad is here." once. Merged changes keep their names.
+
 ## Changes in 0.4.0 (recognising household members)
 
 Face recognition runs only on person tracks that are new or due a re-check, at most two faces per frame, and only

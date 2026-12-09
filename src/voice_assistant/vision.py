@@ -45,7 +45,7 @@ class SceneSnapshot:
 
 @dataclass
 class SceneEvent:
-    kind: str                                  # change | camera_lost | camera_restored
+    kind: str                                  # change | recognised | camera_lost | camera_restored
     before: Dict[str, int]
     after: Dict[str, int]
     first_seen: float                          # frame time when the change first appeared
@@ -60,6 +60,10 @@ class SceneEvent:
             return "The camera feed has stopped."
         if self.kind == "camera_restored":
             return "The camera feed is back."
+        if self.kind == "recognised":              # a face recognised after its person was announced
+            names = list(self.names_after)
+            who = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+            return f"{who} {'is' if len(names) == 1 else 'are'} here."
         parts = []
         for name in sorted(set(self.before) | set(self.after)):
             b, a = self.before.get(name, 0), self.after.get(name, 0)
@@ -577,6 +581,8 @@ class VisionWatcher:
         self.cfg = cfg
         self.faces = faces                     # a faces.FaceRecognizer, or None
         self._names_stable: tuple = ()
+        self._pending: Optional[tuple] = None  # (event, deadline): waiting briefly for a face to be named
+        self._announced: Dict[str, float] = {}  # name -> frame time it was last announced
         self.source = source
         self.detector = detector
         self.verbose = verbose
@@ -621,6 +627,52 @@ class VisionWatcher:
 
     def describe(self) -> str:
         return describe_scene(self.snapshot(), time.perf_counter(), self.cfg.stale_after_s)
+
+    # ---- names in announcements (faces.py) --------------------------------------------------
+    def _emit(self, event: SceneEvent, t: float) -> None:
+        for n in event.names_after:
+            if event.kind == "recognised" or n not in event.names_before:
+                self._announced[n] = t
+        self.events.put(event)
+
+    def _unnamed_arrivals(self, event: SceneEvent) -> int:
+        """People who appeared in this change without a name yet."""
+        more = event.after.get("person", 0) - event.before.get("person", 0)
+        named = len([n for n in event.names_after if n not in event.names_before])
+        return max(0, more - named)
+
+    def _handle_names(self, event, snap, timing, frame_time: float, infer_ms: float) -> None:
+        names_now = known_names(snap)
+        faces = self.faces
+        enrolled = faces is not None and bool(faces.gallery.names)
+        if self._pending is not None:
+            pending, deadline = self._pending
+            if snap.counts == pending.after:
+                pending.names_after = names_now          # names found while waiting
+                self._names_stable = names_now
+            if event is not None or self._unnamed_arrivals(pending) == 0 or frame_time >= deadline \
+                    or snap.counts != pending.after:
+                self._pending = None
+                self._emit(pending, frame_time)
+        if event is not None:
+            event.frame = timing.as_dict()
+            event.names_before, event.names_after = self._names_stable, names_now
+            self._names_stable = names_now
+            wait = getattr(faces, "announce_wait_s", 0.0) if enrolled else 0.0
+            if wait > 0 and self._unnamed_arrivals(event) > 0:
+                self._pending = (event, frame_time + wait)   # "Dad appeared" beats "A person appeared"
+            else:
+                self._emit(event, frame_time)
+        elif self._pending is None and snap.counts == self.changes.stable:
+            # Faces recognised after their person was announced: "Dad is here.", once per visit.
+            repeat = self.cfg.repeat_window_s
+            new = tuple(n for n in names_now if n not in self._names_stable
+                        and frame_time - self._announced.get(n, -1e9) > repeat)
+            self._names_stable = names_now
+            if new and enrolled and getattr(faces, "announce_recognised", True):
+                ev = SceneEvent("recognised", dict(snap.counts), dict(snap.counts), frame_time, frame_time,
+                                infer_ms, timing.as_dict(), names_before=(), names_after=new)
+                self._emit(ev, frame_time)
 
     def stats(self) -> dict:
         """Live frame metrics: the last frame, plus median and 95th percentile over ~the last
@@ -716,14 +768,7 @@ class VisionWatcher:
                 self.timings.append(timing)
                 self.frames_processed += 1
             event = self.changes.update(snap.counts, frame_time, infer_ms)
-            names_now = known_names(snap)
-            if event is not None:
-                event.frame = timing.as_dict()
-                event.names_before, event.names_after = self._names_stable, names_now
-                self._names_stable = names_now
-                self.events.put(event)
-            elif snap.counts == self.changes.stable:
-                self._names_stable = names_now           # faces recognised after the last change count too
+            self._handle_names(event, snap, timing, frame_time, infer_ms)
             if self.window is not None:
                 from .viewer import draw_frame
 

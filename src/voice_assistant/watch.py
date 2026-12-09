@@ -73,7 +73,7 @@ class VisionLatencyLogger:
             "e2e_text_ms": _ms(event.first_seen, m("text_shown")),
             "e2e_ms": _ms(event.first_seen, m("playback_start")),
             "events": ";".join(timer.events),
-            "change": event.describe(),
+            "change": redact(event.describe()),
             "reply": redact(timer.reply),                 # names of enrolled people -> "known person"
         }
         self.log.append(row)
@@ -178,7 +178,14 @@ def merge_events(older: SceneEvent, newer: SceneEvent) -> SceneEvent:
     scene before the first to the scene after the last."""
     if older.kind == "change" and newer.kind == "change":
         return SceneEvent("change", older.before, newer.after, older.first_seen, newer.confirmed,
-                          newer.infer_ms, newer.frame)
+                          newer.infer_ms, newer.frame, names_before=older.names_before,
+                          names_after=newer.names_after)
+    if older.kind == "change" and newer.kind == "recognised":
+        # A name that arrived while the change waited: say it in the change itself.
+        names = tuple(dict.fromkeys(older.names_after + newer.names_after))
+        return dataclasses.replace(older, names_after=names)
+    if older.kind == "recognised" and newer.kind == "recognised":
+        return dataclasses.replace(newer, names_after=tuple(dict.fromkeys(older.names_after + newer.names_after)))
     return newer
 
 

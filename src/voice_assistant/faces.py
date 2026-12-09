@@ -235,6 +235,8 @@ class FaceRecognizer:
     recheck_known_s: float = 10.0
     recheck_unknown_s: float = 2.0
     max_per_frame: int = 2
+    announce_wait_s: float = 2.0               # hold "a person appeared" this long for a name
+    announce_recognised: bool = True           # say "Dad is here." when a name comes later
     tracks: Dict[int, _Track] = field(default_factory=dict)
     last_ms: float = 0.0
 
@@ -301,4 +303,5 @@ def build_faces(cfg, verbose: bool = True) -> Optional[FaceRecognizer]:
         people = gallery.people()
         print(f"[faces] {len(people)} people enrolled" + (f": {', '.join(people)}" if people else
               " (add some from the iPad page: Faces)"))
-    return FaceRecognizer(engine, gallery, cfg.recheck_known_s, cfg.recheck_unknown_s, cfg.max_faces_per_frame)
+    return FaceRecognizer(engine, gallery, cfg.recheck_known_s, cfg.recheck_unknown_s, cfg.max_faces_per_frame,
+                          cfg.announce_wait_s, cfg.announce_recognised)
