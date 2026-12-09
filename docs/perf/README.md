@@ -46,6 +46,24 @@ hysteresis per tracked object, a 4 s absence hold, and no comment when a change 
 within 30 s. Expect far fewer comments per session. "Gone" comments arrive about 4 s later by design, so
 `total` for those events rises. Suppressed flickers are counted as `flicker_suppressed` in /metrics.
 
+### Prompt benchmark, 9 Dec 2026, 13:00 (llama3.2:3b, 0.3.2 vs 0.3.3 vs 0.3.4 prompts)
+
+| llama3.2:3b | 0.3.2 | 0.3.3 | 0.3.4 |
+|---|---|---|---|
+| Camera question, first word (median / 90th percentile) | 10.4 / 13.2 s | 0.83 / 8.85 s | 3.07 / 4.80 s |
+| Scene comment, first word | 1.94 / 2.41 s | 1.02 / 1.44 s | 0.92 / 1.17 s |
+| General question, first word | 0.91 / 7.55 s | 0.86 / 4.13 s | 0.80 / 0.87 s |
+| Camera answers failing the check | 75% | 0% | 0% |
+| Comments failing the check | 0% | 25% | 50% |
+
+- With the camera view after the history, Ollama reads only the new part of a camera question (about 85 tokens, around 3 s).
+  In 0.3.3 a question either matched the previous prompt exactly (0.5 s, only in the benchmark's repeats) or was read in full
+  (about 9 s). In real use the scene changes between questions, so 0.3.4's 3-5 s is the realistic figure, against about 9 s before.
+- General questions now reuse the cached system prompt and history every time: the slowest fell from 4.1 to 0.9 s.
+- Comments are now bare lists ("1 person", "1 cup") that don't say what changed. Half fail the check, because the count given
+  is the number that appeared or left, not the number now. Without an example the model doesn't write a sentence; with one it copied it.
+- Camera answers stay grounded but terse ("2 cups, 1 person"; "No, I can't tell." for "Is there a dog?").
+
 ## Changes in 0.3.4 (fixes from the prompt benchmark)
 
 - Default model back to `llama3.2:3b`: 1b invented objects with either prompt.
