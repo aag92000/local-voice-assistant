@@ -46,6 +46,13 @@ hysteresis per tracked object, a 4 s absence hold, and no comment when a change 
 within 30 s. Expect far fewer comments per session. "Gone" comments arrive about 4 s later by design, so
 `total` for those events rises. Suppressed flickers are counted as `flicker_suppressed` in /metrics.
 
+## Changes in 0.3.4 (fixes from the prompt benchmark)
+
+- Default model back to `llama3.2:3b`: 1b invented objects with either prompt.
+- The comment prompt has no example any more, and the change is sent as "Change: 1 cup appeared (1 now)". Both models had copied the example "1 more cup (2 now)".
+- The camera view now goes into the question itself, after the conversation history, instead of a system message before it. The system prompt and history then stay the same when the scene changes, so Ollama can reuse them from its cache instead of re-reading them at about 26 tokens/s.
+- The check ties a number followed by "now" to the one object named in the sentence ("1 more cup appeared; there are two now" with one cup is rejected). It also accepts "no longer" up to six words after the object, which fixes the wrongly rejected "1 cell phone and 2 cups are no longer visible".
+
 ## Changes in 0.3.3 (shorter prompts, 2048-token context)
 
 The model's first word was the largest segment (3.3-4.1 s), and on a CPU much of it is the time taken to read the prompt.

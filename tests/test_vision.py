@@ -226,7 +226,7 @@ def test_watch_mode_speaks_on_change_and_logs_latency(tmp_path):
     w = VisionWatcher(vcfg(), ScriptedSource([1] * 10 + [2] * 20), FakeDetector(), verbose=False).start()
     logger = VisionLatencyLogger(tmp_path / "v.csv", "fake", 480)
     assert run_watch(cfg, w, assistant, logger) == 1
-    assert llm.last_prompt == "1 more person (2 now)"          # the change only, with the new count
+    assert llm.last_prompt == "Change: 1 more person (2 now)"          # the change only, with the new count
     rows = list(csv.DictReader((tmp_path / "v.csv").open(encoding="utf-8")))
     assert rows[0]["reply"] == "Someone else just joined you."
     assert float(rows[0]["e2e_ms"]) >= float(rows[0]["confirm_ms"]) > 0
@@ -259,7 +259,7 @@ def test_commentary_model_has_no_memory():
 def test_commentary_prompt_is_the_change_only():
     ev = SceneEvent("change", {"cup": 2, "laptop": 1}, {"cup": 1, "laptop": 1}, 0, 1)
     p = commentary_prompt(ev, "The camera currently sees: 1 cup (left); 1 laptop (centre).")
-    assert p == "1 fewer cup (1 now)"          # unchanged objects (the laptop) are left out
+    assert p == "Change: 1 fewer cup (1 now)"          # unchanged objects (the laptop) are left out
 
 
 # ------------------------------------------------------------------ questions with the camera on
@@ -288,8 +288,10 @@ def test_context_is_not_stored_in_conversation_history():
     chat = OllamaChat(Config().llm)
     chat.remember("What do you see?", "Two people.")
     msgs = chat._messages("And now?", context="The camera currently sees: 1 cup (left).")
-    assert [m["role"] for m in msgs] == ["system", "system", "user", "assistant", "user"]
-    assert "1 cup" in msgs[1]["content"]
+    # The view goes in the last user turn, after the history, so the prompt start stays cacheable.
+    assert [m["role"] for m in msgs] == ["system", "user", "assistant", "user"]
+    assert msgs[-1]["content"].startswith("The camera currently sees: 1 cup (left).")
+    assert msgs[-1]["content"].endswith("Question: And now?")
     assert all("1 cup" not in m["content"] for m in chat.history)
 
 

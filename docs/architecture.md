@@ -1,6 +1,6 @@
 # Architecture
 
-Version 0.3.3. Six diagrams describe the tool from the outside in: what runs where, which tool implements each function, and how voice, the iPad link, vision, grounding and timing work. Requirement IDs (StR, SyR) refer to [the requirements](requirements/).
+Version 0.3.4. Six diagrams describe the tool from the outside in: what runs where, which tool implements each function, and how voice, the iPad link, vision, grounding and timing work. Requirement IDs (StR, SyR) refer to [the requirements](requirements/).
 
 ## 1. System context
 
@@ -17,7 +17,7 @@ flowchart LR
     subgraph PC["Windows PC, CPU only"]
         SRV["FastAPI server<br/>HTTPS + WebSocket :8443"]
         VA["voice_assistant<br/>(Python)"]
-        OLL["Ollama<br/>llama3.2:1b :11434"]
+        OLL["Ollama<br/>llama3.2:3b :11434"]
         LOGS[("logs/*.csv")]
         PMIC[PC microphone]
         PSPK[PC speaker]
@@ -43,7 +43,7 @@ flowchart LR
 | Audio capture and playback | sounddevice (PC); Web Audio AudioWorklet (iPad) | `audio_io.py`, `web/index.html` | 16 kHz mono; iPad resamples 48 to 16 kHz |
 | End-of-question detection | Silero VAD (ONNX, bundled with faster-whisper) | `vad.py` | threshold 0.5, 2000 ms silence, 30 s cap |
 | Speech-to-text | faster-whisper | `stt.py` | base.en, int8, beam 1, 10 s timeout |
-| Reasoning | Ollama, llama3.2:1b | `llm.py` | context 2048 tokens; 3 turns of history, trimmed to fit; answers 120 tokens, comments 24; temperature 0.3, 0 with camera |
+| Reasoning | Ollama, llama3.2:3b | `llm.py` | context 2048 tokens; 3 turns of history, trimmed to fit; answers 120 tokens, comments 24; temperature 0.3, 0 with camera |
 | Sentence streaming | Own sentence splitter | `text_utils.py`, `pipeline.py` | 3 threads: main, TTS, playback |
 | Text-to-speech | Piper; Windows SAPI fallback | `tts.py` | en_GB alba medium |
 | iPad link | FastAPI, uvicorn, WebSocket, self-signed TLS | `server.py` | port 8443 |
@@ -65,7 +65,7 @@ flowchart LR
     STT --> CTX{"Question about<br/>the camera?"}
     CTX -- yes --> ADD["Add scene summary<br/>temperature 0"]
     CTX -- no --> LLM
-    ADD --> LLM["Ollama llama3.2:1b<br/>streaming tokens"]
+    ADD --> LLM["Ollama llama3.2:3b<br/>streaming tokens"]
     LLM --> SPLIT[Sentence splitter]
     SPLIT --> GRD{"Grounding check<br/>camera answers only"}
     GRD -- pass --> SHOW["Show text<br/>console and iPad"]
@@ -153,7 +153,7 @@ Positions and actions are not checked yet (SyR-50).
 
 ## 7. Timing points
 
-Every row in the logs carries a build label, for example `0.3.3+<commit> llm=llama3.2:1b ctx=2048 stt=base.en yolo=480@8` (SyR-54).
+Every row in the logs carries a build label, for example `0.3.4+<commit> llm=llama3.2:3b ctx=2048 stt=base.en yolo=480@8` (SyR-54).
 
 ```mermaid
 flowchart LR

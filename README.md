@@ -32,7 +32,7 @@ Three threads run concurrently: the main thread reads tokens and splits them int
 |---|---|---|
 | Voice activity detection | Silero VAD (ONNX model bundled with faster-whisper) | No PyTorch needed. Custom streaming wrapper keeps model state between 32 ms frames |
 | Speech-to-text | faster-whisper (`base.en` default) | NVIDIA GPU if available, automatic CPU fallback |
-| Language model | Ollama (`llama3.2:1b` default) | Streaming, seeded, history-limited |
+| Language model | Ollama (`llama3.2:3b` default) | Streaming, seeded, history-limited |
 | Text-to-speech | Piper (`en_GB-alba-medium`) | Windows SAPI voice as fallback |
 
 The diagram above is the voice path only. The full set, including the iPad link, the vision pipeline, the grounding check and the timing points, is in [docs/architecture.md](docs/architecture.md).
@@ -225,13 +225,13 @@ Latency changes are tracked against a frozen baseline in [`docs/perf/`](docs/per
 python scripts/bench_detector.py --sizes 320 480 640
 ```
 
-To benchmark the language model's prompts (the 0.3.2 prompts against the current ones, for both models), with Ollama running:
+To benchmark the language model's prompts (the 0.3.2 prompts against the current ones), with Ollama running:
 
 ```
 python scripts/bench_prompts.py
 ```
 
-It runs 15 fixed requests (scene comments, camera questions, general questions) per model and prompt version, writes `logs/bench_prompts.csv` and prints prompt tokens, time to first token and grounding failures. Allow 15–20 minutes on a CPU-only PC; `--models llama3.2:1b --repeats 1` takes about 5.
+It runs 15 fixed requests (scene comments, camera questions, general questions) per model and prompt version, writes `logs/bench_prompts.csv` and prints prompt tokens, time to first token and grounding failures. The default is `llama3.2:3b` with 2 repeats, about 8 minutes on a CPU-only PC; add `--models llama3.2:1b,llama3.2:3b` to compare both models.
 
 This measures inference time at each image size. On a 2-core cloud CPU, YOLO26n took about 24 / 37 / 56 ms at 320 / 480 / 640. The default is 480, capped at 8 detections per second, so Whisper and Ollama still get CPU time. Use `vision.ignore_classes` to stop the assistant mentioning furniture.
 
@@ -301,6 +301,7 @@ faster-whisper uses an NVIDIA GPU automatically if CUDA 12 cuBLAS and cuDNN 9 li
 - [x] 0.3.1: no repeated comments for an unchanged scene
 - [x] 0.3.2: default model `llama3.2:1b` for a faster first word; model added to the build label
 - [x] 0.3.3: prompts halved, 2048-token context window, history trimmed to fit, Ollama prompt timings logged; prompt benchmark
+- [x] 0.3.4: back to `llama3.2:3b`; comment prompt without an example; camera context after the history so Ollama can reuse the cached prompt start; check reads "two now"
 - [ ] Barge-in: stop speaking when the user starts talking
 - [ ] `docs/RESULTS.md` with benchmark results
 

@@ -81,8 +81,9 @@ class VisionLatencyLogger:
 
 def commentary_prompt(event: SceneEvent, scene: str = "") -> str:
     """Only the change, which already carries the new counts ("1 cup appeared (1 now)"). The full
-    view is left out: it made comments mention objects that hadn't changed, and costs tokens."""
-    return event.describe()
+    view is left out: it made comments mention objects that hadn't changed, and costs tokens.
+    Labelled, because a bare "1 cup appeared (1 now)" was copied back instead of being described."""
+    return "Change: " + event.describe()
 
 
 def merge_events(older: SceneEvent, newer: SceneEvent) -> SceneEvent:

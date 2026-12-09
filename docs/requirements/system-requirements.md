@@ -2,11 +2,11 @@
 
 As of 9 December 2026 · Owner: Agish George · Exported from the requirements doc; parents are in [stakeholder-requirements.md](stakeholder-requirements.md).
 
-68 system requirements allocate the 36 stakeholder requirements and 6 design constraints to eight parts of the tool. Against version 0.3.3, 64 are met, 1 is partly met, 2 are not met and 1 is not measured.
+68 system requirements allocate the 36 stakeholder requirements and 6 design constraints to eight parts of the tool. Against version 0.3.4, 64 are met, 1 is partly met, 2 are not met and 1 is not measured.
 
 ## How to read
 
-Each system requirement states what the tool must do in measurable terms, using the values in config.yaml for version 0.3.3.
+Each system requirement states what the tool must do in measurable terms, using the values in config.yaml for version 0.3.4.
 
 - **ID:** SyR-01 to SyR-68, grouped by the part of the tool that implements them. The parts are shown in [docs/architecture.md](../architecture.md).
 - **Parent:** the stakeholder requirements (StR) or design constraints (C) the requirement serves. "Added" marks the 6 requirements introduced by design with no stakeholder parent; the reason for each is given below.
@@ -35,7 +35,7 @@ SyR-09 is not measured because utterance length is not yet logged (see SyR-58).
 
 | ID | Requirement | Parent | Verification | Status |
 | --- | --- | --- | --- | --- |
-| SyR-11 | The system shall generate answers with the llama3.2:1b model served by Ollama on the same PC (localhost:11434). | StR-01, C-01 | Inspection | Met |
+| SyR-11 | The system shall generate answers with the llama3.2:3b model served by Ollama on the same PC (localhost:11434). | StR-01, C-01 | Inspection | Met |
 | SyR-12 | The system shall stream the model's output and pass each complete sentence to display and speech as soon as the sentence ends. | StR-11, StR-14 | Test | Met |
 | SyR-13 | The system shall instruct the model to answer in short spoken sentences, with no markdown, lists, code or emoji. | StR-06 | Inspection | Met |
 | SyR-14 | The system shall give the model up to the last 3 question-and-answer turns as conversation context, dropping the oldest first when the prompt would not fit the context window (SyR-68). | Added | Test | Met |
@@ -81,7 +81,7 @@ SyR-09 is not measured because utterance length is not yet logged (see SyR-58).
 | SyR-39 | The system shall report a change in the scene only after the change has held for 1 s. | StR-20 | Test | Met |
 | SyR-40 | The system shall speak at most one scene comment every 8 s, merging changes that arrive in the meantime into one comment. | StR-19, StR-20, StR-22 | Test | Met |
 | SyR-41 | If a change reverses the previous spoken change within 30 s, then the system shall not speak it. | StR-20 | Test; Log | Partly met |
-| SyR-42 | The system shall summarise the scene as object counts with a left, centre or right position, and shall add that summary to any question about the camera view. | StR-17 | Test | Met |
+| SyR-42 | The system shall summarise the scene as object counts with a left, centre or right position, and shall add that summary to any question about the camera view, in the question itself after the conversation history, so that the system prompt and history stay unchanged between views. | StR-17 | Test | Met |
 | SyR-43 | The system shall run one detection on a blank image at start-up, before processing real frames. | Added | Test | Met |
 | SyR-44 | The system shall ignore any object classes listed in the configuration. | StR-20 | Test | Met |
 
@@ -93,7 +93,7 @@ SyR-41 is partly met: 14% of comments in the 0.3.1 run still reversed the previo
 | --- | --- | --- | --- | --- |
 | SyR-45 | The system shall check each sentence of an answer or comment that uses the camera against the detected objects, recognising the 80 COCO class names and listed synonyms (for example phone for cell phone). | StR-23, C-05 | Test | Met |
 | SyR-46 | The check shall reject a sentence that names a COCO object not detected, or an object the detector cannot see, such as a door, wall, window, furniture or decor. | StR-23 | Test | Met |
-| SyR-47 | The check shall reject a sentence whose stated count differs from the detected count, including an object now counted as 0, whether the count is written in words ("one") or digits ("1"); it shall reject "another" or "more" for an object no longer in view, and shall accept negated mentions such as "no cups" and counts of objects that left ("1 cup no longer in view"). | StR-23 | Test | Met |
+| SyR-47 | The check shall reject a sentence whose stated count differs from the detected count, including an object now counted as 0, whether the count is written in words ("one") or digits ("1"); it shall reject "another" or "more" for an object no longer in view, and a count followed by "now" ("there are two now") that differs from the count of the one object named in the sentence, and shall accept negated mentions such as "no cups" and counts of objects that left ("1 cup no longer in view"). | StR-23 | Test | Met |
 | SyR-48 | The system shall run the check before a sentence is displayed or spoken. | StR-26 | Test | Met |
 | SyR-49 | If a sentence fails the check, then the system shall ask the model once more, naming the rejected words and the detected objects; if the second answer also fails, then it shall discard it and say that the model described things the camera did not detect and ask the user to try again. | StR-24, StR-25 | Test | Met |
 | SyR-50 | The check shall reject a sentence that states a position or action the detector did not report. | StR-23 | Test | Not met |

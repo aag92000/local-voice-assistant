@@ -40,10 +40,10 @@ def test_history_is_trimmed_to_fit_and_the_system_prompt_is_kept():
     for i in range(10):
         c.remember(f"question {i} " + "x" * 200, f"answer {i} " + "y" * 200)
     msgs = c._messages("latest question", context="CAMERA RULES")
-    assert msgs[0]["content"] == "SYSTEM RULES" and msgs[1]["content"] == "CAMERA RULES"
-    assert msgs[-1]["content"] == "latest question"
+    assert msgs[0]["content"] == "SYSTEM RULES"
+    assert msgs[-1]["content"] == "CAMERA RULES\n\nQuestion: latest question"
     assert sum(estimate_tokens(m["content"]) for m in msgs) <= c.prompt_budget()
-    kept = [m["content"] for m in msgs[2:-1]]
+    kept = [m["content"] for m in msgs[1:-1]]
     assert kept and kept[-1].startswith("answer 9")       # the newest history is what stays
 
 
@@ -77,3 +77,29 @@ def test_check_reads_digit_counts_and_another_with_nothing_in_view():
     two = GroundingCheck(counts={"cup": 2})
     assert not two.problems("Another cup appeared; there are 2 cups now.")
     assert two.problems("There are 3 cups.")
+
+
+def test_prompt_start_is_unchanged_when_the_scene_changes():
+    """System prompt + history are the same for two views: Ollama can reuse them from its cache."""
+    c = chat(LlmConfig(num_ctx=2048))
+    c.remember("What do you see?", "One cup.")
+    a = c._messages("And now?", context="The camera currently sees: 1 cup (left).")
+    b = c._messages("And now?", context="The camera currently sees: 2 cups (left).")
+    assert a[:-1] == b[:-1] and a[-1] != b[-1]
+
+
+def test_comment_prompt_has_no_example_to_copy():
+    cfg = load_config(ROOT / "config.yaml")
+    prompt = commentary_llm_config(cfg).system_prompt
+    assert "Example" not in prompt and "(2 now)" not in prompt
+
+
+def test_check_ties_a_bare_count_to_the_one_object_named():
+    assert GroundingCheck(counts={"cup": 1, "person": 1}).problems("1 more cup appeared; there are two now.")
+    assert not GroundingCheck(counts={"cup": 2}).problems("Another cup appeared; there are two now.")
+    # Two objects named: "two now" is ambiguous, so it is not judged.
+    assert not GroundingCheck(counts={"cell phone": 1, "laptop": 1}).problems(
+        "A cell phone and a laptop appeared; there are two now.")
+    # "no longer" several words after the object still means it left.
+    assert not GroundingCheck(counts={"laptop": 1}, also_allowed={"cup", "cell phone"}).problems(
+        "1 cell phone and 2 cups are no longer visible.")

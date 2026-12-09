@@ -66,7 +66,7 @@ UNDETECTABLE.discard("camera")
 
 NUMBERS = {"one": 1, "single": 1, "lone": 1, "two": 2, "second": 2, "both": 2, "pair": 2, "couple": 2,
            "three": 3, "third": 3, "four": 4, "fourth": 4, "five": 5, "six": 6, "seven": 7,
-           "eight": 8, "nine": 9, "ten": 10}
+           "eight": 8, "nine": 9, "ten": 10, "zero": 0}
 NEGATIONS = {"no", "not", "none", "without", "nor", "never", "nobody", "nothing", "any", "cannot",
              "cant", "can't", "dont", "don't", "isnt", "isn't", "arent", "aren't", "devoid", "neither",
              "fewer", "lost"}
@@ -94,6 +94,22 @@ class Mention:
     relative: bool = False      # "another cup", "more cups": at least one must be in view now
 
 
+_BARE = {w: n for w, n in NUMBERS.items() if w in ("zero", "one", "two", "three", "four", "five", "six",
+                                                   "seven", "eight", "nine", "ten")}
+
+
+def _bare_count(words: List[str], i: int) -> Optional[int]:
+    """A number with no object after it, followed by "now": "there are two now"."""
+    w = words[i]
+    if i + 1 >= len(words) or words[i + 1] != "now":
+        return None
+    if any(x in NEGATIONS for x in words[max(0, i - 4):i]):
+        return None
+    if w.isdigit():
+        return int(w)
+    return _BARE.get(w)
+
+
 def find_mentions(sentence: str) -> List[Mention]:
     text = sentence.lower().replace("’", "'")
     for name in _MULTI:                                    # "cell phone" before "phone"
@@ -101,6 +117,13 @@ def find_mentions(sentence: str) -> List[Mention]:
     words = re.findall(r"[a-z0-9_']+", text)
     mentions: List[Mention] = []
     for i, raw in enumerate(words):
+        bare = _bare_count(words, i)
+        if bare is not None:
+            classes = {m.cls for m in mentions if m.cls}
+            if len(classes) == 1:                          # "1 more cup appeared; there are two now"
+                cls = classes.pop()
+                mentions.append(Mention(cls, cls, bare, phrase=f"{raw} now"))
+            continue
         window = words[max(0, i - 4):i]
         if any(w in NEGATIONS for w in window):
             continue                                       # "no dog", "can't see any furniture"
@@ -112,7 +135,7 @@ def find_mentions(sentence: str) -> List[Mention]:
         prev = words[i - 1] if i else ""
         count = int(prev) if prev.isdigit() else NUMBERS.get(prev)   # "1 person" as well as "one person"
         relative = prev in ("another", "more") and cls is not None
-        if count is not None and set(words[i + 1:i + 4]) & DEPARTED:
+        if count is not None and set(words[i + 1:i + 7]) & DEPARTED:
             count = None                                   # "1 cup no longer in view": how many left
         if relative:
             count = None                                   # relative: judged by the counts themselves

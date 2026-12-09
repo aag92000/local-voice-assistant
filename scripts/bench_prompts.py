@@ -12,10 +12,10 @@ passes the grounding check. Nothing is spoken and no camera is needed: only Olla
 
 Usage, from the project folder with the virtual environment active:
     python scripts/bench_prompts.py
-    python scripts/bench_prompts.py --models llama3.2:3b --repeats 1
+    python scripts/bench_prompts.py --models llama3.2:1b,llama3.2:3b --repeats 1
 Results: logs/bench_prompts.csv, and a summary printed at the end.
-Both models must be pulled first (ollama pull llama3.2:1b, ollama pull llama3.2:3b).
-Expect about 15-20 minutes for both models with 2 repeats on a CPU-only PC.
+The default is llama3.2:3b with 2 repeats: about 8 minutes on a CPU-only PC. Every row carries the
+version that ran it, so results from earlier versions in the same CSV can be compared.
 """
 from __future__ import annotations
 
@@ -212,7 +212,7 @@ def check_reply(check, reply: str):
 
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    p.add_argument("--models", default="llama3.2:1b,llama3.2:3b")
+    p.add_argument("--models", default="llama3.2:3b")
     p.add_argument("--variants", default="old,new", help="old = 0.3.2 prompts, new = current prompts")
     p.add_argument("--repeats", type=int, default=2)
     p.add_argument("--out", default="logs/bench_prompts.csv")

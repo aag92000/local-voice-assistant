@@ -28,7 +28,7 @@ The owner is both the main user and the developer; the other stakeholders' needs
 Operating context:
 
 - **Host:** Windows PC, CPU only, Python with a virtual environment, run from Command Prompt or PowerShell.
-- **Language model:** Ollama on the same PC: llama3.2:1b from version 0.3.2; the measured runs up to 0.3.1 used llama3.2:3b.
+- **Language model:** Ollama on the same PC: llama3.2:3b (llama3.2:1b was tried in 0.3.2 and 0.3.3, and invented objects too often).
 - **Front ends:** the PC's own microphone, speaker and webcam, or an iPad in Safari over the home Wi-Fi (HTTPS) as microphone, speaker and camera.
 - **Setting:** rooms in the owner's home; English speech.
 

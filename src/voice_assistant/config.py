@@ -36,7 +36,7 @@ class SttConfig:
 @dataclass
 class LlmConfig:
     host: str = "http://localhost:11434"
-    model: str = "llama3.2:1b"
+    model: str = "llama3.2:3b"
     temperature: float = 0.3
     seed: Optional[int] = 42
     num_predict: int = 120
@@ -102,9 +102,9 @@ class VisionConfig:
     ipad_facing: str = "environment"
     commentary_max_tokens: int = 24
     commentary_prompt: str = (
-        "Say what the camera's detector saw change, in one sentence of at most 12 words. "
-        "Name only the objects and counts given; nothing else: no actions, poses, positions, rooms "
-        "or furniture. Example: '1 more cup (2 now)' -> 'Another cup appeared; there are two now.'")
+        "You are told what a camera's object detector saw change. Say it in one sentence of at most "
+        "12 words. Name only the objects and counts given; nothing else: no actions, poses, positions, "
+        "rooms or furniture.")
 
 
 @dataclass

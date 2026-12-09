@@ -25,7 +25,7 @@ stt:
 
 llm:
   host: http://localhost:11434
-  model: llama3.2:1b         # 1b: faster first word on a CPU; llama3.2:3b follows instructions better
+  model: llama3.2:3b         # 3b: far fewer invented objects than 1b (benchmark 9 Dec); 1b is faster but unreliable
   temperature: 0.3
   seed: 42
   num_predict: 120            # cap on answer length (tokens): about three spoken sentences

@@ -92,11 +92,11 @@ class OllamaChat:
     def _messages(self, user_text: str, context: Optional[str] = None) -> List[dict]:
         keep = self.history[-2 * self.cfg.max_history_turns:] if self.cfg.max_history_turns else []
         system = [{"role": "system", "content": self.cfg.system_prompt.strip()}]
-        if context:
-            # Fresh context (e.g. the camera view) for this turn only: it is not stored in history,
-            # so old views never pile up or contradict the current one.
-            system.append({"role": "system", "content": context})
-        user = {"role": "user", "content": user_text}
+        # Fresh context (e.g. the camera view) for this turn only: not stored in history, so old views
+        # never pile up. It goes in the user turn, AFTER the history: the system prompt and history then
+        # stay an unchanged prompt start that Ollama can reuse from its cache when the scene changes.
+        # (Ollama reads about 26 prompt tokens/s with 3b on this CPU, so re-reading costs seconds.)
+        user = {"role": "user", "content": f"{context}\n\nQuestion: {user_text}" if context else user_text}
         budget = self.prompt_budget()
         if budget is not None:
             # Past the context window, Ollama silently drops the START of the prompt, which holds

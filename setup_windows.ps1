@@ -19,7 +19,7 @@ Write-Host "3/4  Downloading the Piper voice (British English, 'alba')"
 & .\.venv\Scripts\python.exe -m piper_tts.download_voices en_GB-alba-medium --download-dir voices
 
 Write-Host "4/4  Pulling the language model through Ollama"
-ollama pull llama3.2:1b
+ollama pull llama3.2:3b
 
 Write-Host ""
 Write-Host "Done. Activate the environment and try it:"
