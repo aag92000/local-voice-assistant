@@ -46,6 +46,31 @@ hysteresis per tracked object, a 4 s absence hold, and no comment when a change 
 within 30 s. Expect far fewer comments per session. "Gone" comments arrive about 4 s later by design, so
 `total` for those events rises. Suppressed flickers are counted as `flicker_suppressed` in /metrics.
 
+### Results, 9 Dec 2026, 13:23-13:31
+
+Live session, 0.3.5 template comments (9 comments, iPad camera, no questions):
+
+| | 3b model comments, 9 Dec (0.3.1) | Template comments (0.3.5) |
+|---|---|---|
+| Change to speech, median / mean / worst | 8.45 / 9.9 / 16.6 s | **1.76 / 2.3 / 6.9 s** |
+| Comments with a wrong object, count or event | 1 of 13 | 0 of 9 |
+
+The worst (6.9 s) waited 6.3 s for the 8 s gap between comments; the rest took 1.4-2.4 s (1-1.8 s confirmation plus 0.2-0.7 s speech synthesis).
+
+Prompt benchmark, 0.3.6 (llama3.2:3b):
+
+| | 0.3.4 | 0.3.6 |
+|---|---|---|
+| Camera question, first word (median / 90th percentile) | 3.07 / 4.80 s | 1.78 / 4.49 s |
+| Camera answers failing the check | 0% | 25% ("two cups on the table", the table not detected) |
+| General question, first word | 0.80 / 0.87 s | 0.83 / 0.91 s |
+
+- Camera rules in the cached system prompt made camera questions faster, and answers are full sentences
+  ("I can't see a dog in the room."), though not always starting "I can see" ("There are two cups.").
+- **Regression:** the rules leaked into general questions. "What is the capital of France?" got "I can see the Eiffel
+  Tower..."; "Give me one tip for sleeping better" got "I can't tell that from the camera." The camera rules must
+  only reach questions about the camera.
+
 ## Changes in 0.3.6 (full-sentence camera answers)
 
 - Camera answers are asked for as a full spoken sentence starting "I can see", naming only the listed objects with
