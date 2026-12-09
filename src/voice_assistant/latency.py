@@ -152,7 +152,7 @@ class TurnTimer:
 
 def build_label(cfg=None) -> str:
     """Which code and settings produced a log row, so runs can be compared later
-    (scripts/compare_runs.py groups by it). E.g. '0.3.7+24cd213 llm=llama3.2:3b ctx=2048 stt=base.en yolo=480@8'."""
+    (scripts/compare_runs.py groups by it). E.g. '0.3.8+24cd213 llm=llama3.2:3b ctx=2048 stt=base.en yolo=480@8'."""
     import subprocess
 
     from . import __version__

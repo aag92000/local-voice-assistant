@@ -140,7 +140,12 @@ class Assistant:
         play_thread.start()
 
         context = None
-        if self.context_provider is not None:
+        from .grounding import is_visual_question
+
+        # The camera view and its rules go only with questions about the camera (comments pass a check
+        # and no provider). Otherwise the rules leak: "capital of France?" got "I can see the Eiffel Tower".
+        about_camera = check is not None or is_visual_question(user_text)
+        if self.context_provider is not None and about_camera:
             try:
                 context = self.context_provider()
                 timer.mark("context_ready")
@@ -149,10 +154,7 @@ class Assistant:
                 timer.event("context_error")
                 self._log(f"[context] unavailable: {exc}")
         if check is None and context and hasattr(self.context_provider, "make_check"):
-            from .grounding import is_visual_question
-
-            if is_visual_question(user_text):          # only answers about the camera are checked
-                check = self.context_provider.make_check()
+            check = self.context_provider.make_check()     # every answer about the camera is checked
 
         reply_parts: list = []
         spoken: set = set()
@@ -291,8 +293,11 @@ class Assistant:
         timer.reply = text
         audio, sr = self._synthesize(text, timer)
         timer.mark("tts_first_audio")
+        # The text already went to the screen through on_text: send the audio without it, or the
+        # iPad shows the comment twice (as with answers, only fallback phrases carry their text).
+        shown_text = "" if self.on_text is not None else text
         try:
-            self.speaker.play(audio, sr, on_start=lambda: timer.mark("playback_start"), text=text)
+            self.speaker.play(audio, sr, on_start=lambda: timer.mark("playback_start"), text=shown_text)
         except Exception as exc:  # noqa: BLE001
             timer.event("playback_error")
             self._log(f"[audio] playback failed ({exc.__class__.__name__}: {exc})")

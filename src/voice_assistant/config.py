@@ -47,6 +47,9 @@ class LlmConfig:
     inter_token_timeout_s: float = 10
     max_history_turns: int = 3
     system_prompt: str = "You are a helpful voice assistant. Answer briefly."
+    # Set while the camera is on (vision.with_camera_rules): used only for questions about the camera.
+    camera_system_prompt: Optional[str] = None
+    camera_temperature: Optional[float] = None
 
 
 @dataclass
@@ -101,11 +104,12 @@ class VisionConfig:
     ipad_jpeg_quality: float = 0.7
     ipad_facing: str = "environment"
     camera_rules: str = (
-        "Some questions begin with 'Camera (object detector):' and a list. That list is everything the "
-        "camera can see. If the question is about the view, answer in a full spoken sentence starting "
-        "'I can see', naming only listed objects with their exact counts in words. If asked about "
-        "something not listed, say you can't see it. The camera can't see actions, poses, clothing or "
-        "anything else; if asked, say you can't tell that from the camera.")
+        "This question is about what the camera sees. The list after 'Camera (object detector):' is "
+        "everything it can see. Answer in one full spoken sentence that starts with 'I can see' (or "
+        "'I can't see' for anything not listed), naming only the listed objects with their exact counts "
+        "in words. Mention nothing that isn't listed: no tables, furniture, rooms or where things are. "
+        "The camera can't see actions, poses or clothing; if asked, say you can see the person but "
+        "can't tell what they are doing.")
     commentary: str = "template"          # template = sentences built in code; llm = written by the model
     commentary_max_tokens: int = 24
     commentary_prompt: str = (

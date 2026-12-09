@@ -1,6 +1,6 @@
 # Architecture
 
-Version 0.3.7. Six diagrams describe the tool from the outside in: what runs where, which tool implements each function, and how voice, the iPad link, vision, grounding and timing work. Requirement IDs (StR, SyR) refer to [the requirements](requirements/).
+Version 0.3.8. Six diagrams describe the tool from the outside in: what runs where, which tool implements each function, and how voice, the iPad link, vision, grounding and timing work. Requirement IDs (StR, SyR) refer to [the requirements](requirements/).
 
 ## 1. System context
 
@@ -64,7 +64,7 @@ flowchart LR
     MIC["Microphone<br/>PC or iPad"] --> VAD["Silero VAD<br/>2000 ms silence ends question"]
     VAD --> STT["faster-whisper base.en<br/>10 s timeout"]
     STT --> CTX{"Question about<br/>the camera?"}
-    CTX -- yes --> ADD["Add detector results to the question<br/>camera rules in system prompt, temperature 0"]
+    CTX -- yes --> ADD["Add detector results to the question<br/>camera system prompt with rules, temperature 0"]
     CTX -- no --> LLM
     ADD --> LLM["Ollama llama3.2:3b<br/>streaming tokens"]
     LLM --> SPLIT[Sentence splitter]
@@ -153,7 +153,7 @@ Positions and actions are not checked yet (SyR-50).
 
 ## 7. Timing points
 
-Every row in the logs carries a build label, for example `0.3.7+<commit> llm=llama3.2:3b ctx=2048 stt=base.en yolo=480@8` (SyR-54).
+Every row in the logs carries a build label, for example `0.3.8+<commit> llm=llama3.2:3b ctx=2048 stt=base.en yolo=480@8` (SyR-54).
 
 ```mermaid
 flowchart LR

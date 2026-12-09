@@ -123,7 +123,8 @@ def cases():
 # ----------------------------------------------------------------------------- requests
 def build(variant: str, kind: str, item, cfg):
     """Messages, options and grounding check for one request in one prompt version."""
-    # The current version runs with the camera on: camera rules in the system prompt for every question.
+    # As the assistant runs with the camera on: camera questions get the camera system prompt (with the
+    # rules) and temperature 0; general questions keep the plain prompt and temperature.
     llm, cam_t = with_camera_rules(cfg.llm, cfg.vision), cfg.vision.llm_temperature
     if kind == "comment":
         before, after = item
@@ -153,7 +154,6 @@ def build(variant: str, kind: str, item, cfg):
     if variant == "old":
         msgs = [{"role": "system", "content": OLD_SYSTEM}] + history_msgs(6) + [{"role": "user", "content": question}]
         return msgs, {"temperature": 0.3, "num_predict": 200, "seed": 42}, None
-    # Same system prompt as camera questions (so Ollama's cache is shared), ordinary temperature.
     msgs = OllamaChat_messages(llm, question, None, history_msgs(6))
     return msgs, {**options(llm), "temperature": cfg.llm.temperature}, None
 

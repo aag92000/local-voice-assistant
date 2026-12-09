@@ -309,6 +309,7 @@ faster-whisper uses an NVIDIA GPU automatically if CUDA 12 cuBLAS and cuDNN 9 li
 - [x] 0.3.5: scene comments built from templates in code ("A cup appeared."), no language model
 - [x] 0.3.6: camera answers as full sentences ("I can see two cups and one person."); camera rules in the cached system prompt
 - [x] 0.3.7: camera window on the PC with boxes and class names (green counted, grey below threshold), on by default
+- [x] 0.3.8: camera rules only for questions about the camera; tighter camera-question test; iPad comments shown once
 - [ ] Barge-in: stop speaking when the user starts talking
 - [ ] `docs/RESULTS.md` with benchmark results
 

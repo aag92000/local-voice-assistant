@@ -90,7 +90,7 @@ def main(argv=None) -> int:
     if args.vision or args.watch:
         from .vision import start_vision, with_camera_rules
 
-        cfg.llm = with_camera_rules(cfg.llm, cfg.vision)       # camera rules in the system prompt; temperature 0
+        cfg.llm = with_camera_rules(cfg.llm, cfg.vision)       # camera questions: own prompt with the rules, temp 0
 
         try:
             watcher = start_vision(cfg.vision)

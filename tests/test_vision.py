@@ -327,17 +327,42 @@ def test_questions_get_the_current_view_as_context():
     assert llm.last_context == "Camera (object detector): The camera currently sees: 2 people (left, centre)."
 
 
-def test_camera_rules_are_in_the_cached_system_prompt():
+def test_camera_questions_get_their_own_prompt_and_general_questions_stay_plain():
+    from voice_assistant.llm import OllamaChat
     from voice_assistant.vision import camera_context_text, with_camera_rules
 
     cfg = Config()
-    llm = with_camera_rules(cfg.llm, cfg.vision)
-    assert llm.system_prompt.startswith(cfg.llm.system_prompt.strip())
-    assert "full spoken sentence starting 'I can see'" in llm.system_prompt
-    assert "say you can't see it" in llm.system_prompt and llm.temperature == 0
-    assert cfg.llm.temperature == 0.3                               # the original settings are untouched
-    # Per question, only the detector results are added: short, so little to re-read.
-    assert len(camera_context_text("The camera currently sees: 1 cup (left).")) < 80
+    llm_cfg = with_camera_rules(cfg.llm, cfg.vision)
+    # The usual prompt and temperature are untouched; the camera prompt extends the usual one.
+    assert llm_cfg.system_prompt == cfg.llm.system_prompt and llm_cfg.temperature == 0.3
+    assert llm_cfg.camera_system_prompt.startswith(cfg.llm.system_prompt.strip())
+    assert "starts with 'I can see'" in llm_cfg.camera_system_prompt and llm_cfg.camera_temperature == 0
+
+    chat = OllamaChat.__new__(OllamaChat)
+    chat.cfg, chat.history = llm_cfg, []
+    camera = chat._messages("What can you see?", context=camera_context_text("The camera currently sees: 1 cup (left)."))
+    general = chat._messages("What is the capital of France?")
+    assert "I can see" in camera[0]["content"] and "camera" not in general[0]["content"].lower()
+    assert chat.options(camera=True)["temperature"] == 0 and chat.options()["temperature"] == 0.3
+
+
+def test_general_question_with_the_camera_on_gets_no_camera_view():
+    cfg, assistant, llm = make_assistant(reply="Paris is the capital of France.")
+
+    class Provider:
+        calls = 0
+
+        def __call__(self):
+            Provider.calls += 1
+            return "Camera (object detector): The camera currently sees: 1 cup (left)."
+
+    assistant.context_provider = Provider()
+    from voice_assistant.latency import TurnTimer
+
+    t = TurnTimer(turn=1)
+    t.mark("speech_end")
+    assert assistant.respond("What is the capital of France?", t) == "Paris is the capital of France."
+    assert llm.last_context is None and Provider.calls == 0 and t.events == []
 
 
 def test_context_is_not_stored_in_conversation_history():

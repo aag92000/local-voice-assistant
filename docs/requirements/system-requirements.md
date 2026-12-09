@@ -2,11 +2,11 @@
 
 As of 9 December 2026 · Owner: Agish George · Exported from the requirements doc; parents are in [stakeholder-requirements.md](stakeholder-requirements.md).
 
-71 system requirements allocate the 37 stakeholder requirements and 6 design constraints to eight parts of the tool. Against version 0.3.7, 66 are met, 1 is partly met, 2 are not met and 2 are not measured.
+71 system requirements allocate the 37 stakeholder requirements and 6 design constraints to eight parts of the tool. Against version 0.3.8, 66 are met, 1 is partly met, 2 are not met and 2 are not measured.
 
 ## How to read
 
-Each system requirement states what the tool must do in measurable terms, using the values in config.yaml for version 0.3.7.
+Each system requirement states what the tool must do in measurable terms, using the values in config.yaml for version 0.3.8.
 
 - **ID:** SyR-01 to SyR-71, grouped by the part of the tool that implements them. The parts are shown in [docs/architecture.md](../architecture.md).
 - **Parent:** the stakeholder requirements (StR) or design constraints (C) the requirement serves. "Added" marks the 6 requirements introduced by design with no stakeholder parent; the reason for each is given below.
@@ -45,7 +45,7 @@ SyR-09 is not measured because utterance length is not yet logged (see SyR-58).
 | SyR-18 | If the model has produced no text 30 s after the end of the question, then the system shall apologise, cancel the request and return to listening. | StR-34 | Test | Met |
 | SyR-19 | If the model stops producing text for 10 s after it has started, then the system shall say that it lost its train of thought and return to listening. | StR-34 | Test | Met |
 | SyR-20 | The system shall use temperature 0 and seed 42 for every answer or comment that includes camera context, and temperature 0.3 otherwise. | StR-23, C-06 | Test | Met |
-| SyR-70 | While the camera is on, the system shall instruct the model in its system prompt to answer questions about the view in a full spoken sentence starting "I can see", naming only the listed objects with their counts in words, and to say it can't see anything that isn't listed. | StR-06, StR-17, StR-23 | Test; Log | Not measured |
+| SyR-70 | For a question about the camera (one with a seeing word, or naming a detectable object with words such as "how many", "is there" or "doing"), the system shall add the detector results and use a camera system prompt, the usual one followed by rules to answer in a full spoken sentence starting "I can see" or "I can't see" and to name only listed objects with their counts in words, at temperature 0; every other question shall get neither the detector results nor the camera rules. | StR-06, StR-17, StR-23 | Test; Log | Not measured |
 
 ## Speech output
 

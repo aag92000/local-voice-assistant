@@ -46,6 +46,20 @@ hysteresis per tracked object, a 4 s absence hold, and no comment when a change 
 within 30 s. Expect far fewer comments per session. "Gone" comments arrive about 4 s later by design, so
 `total` for those events rises. Suppressed flickers are counted as `flicker_suppressed` in /metrics.
 
+## Changes in 0.3.8 (camera rules only for camera questions; iPad text shown once)
+
+- Questions about the camera get their own system prompt (the usual one with the camera rules after it) and
+  temperature 0; all other questions keep the usual prompt and temperature 0.3, with no camera view. Both prompts
+  start the same way and stay unchanged between questions, so Ollama can still reuse them from its cache.
+- The test for "is this about the camera?" was too broad: any question starting "What is" counted, so "What is the
+  capital of France?" got the camera view, the rules and the check. A question now counts if it uses a seeing word
+  ("see", "look", "camera", "in front", "in the room", "anyone"), or names an object the detector knows together
+  with "how many", "is there", "doing" or similar.
+- The camera rules now forbid tables, furniture, rooms and positions unless detected (0.3.6: "two cups on the table
+  to my left").
+- iPad: template comments appeared twice, because their text was sent with the audio as well as on screen. The
+  page also showed the raw change ("Camera: 1 person appeared (1 now)") before each comment. Both removed.
+
 ### Results, 9 Dec 2026, 13:23-13:31
 
 Live session, 0.3.5 template comments (9 comments, iPad camera, no questions):

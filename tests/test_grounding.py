@@ -46,6 +46,13 @@ def test_synonyms_and_multiword_classes():
 def test_only_camera_questions_are_checked():
     assert is_visual_question("What do you see?") and is_visual_question("How many people are there?")
     assert not is_visual_question("Should I take an umbrella tomorrow?")
+    for q in ("What can you see?", "How many cups are there?", "What is the person doing?",
+              "Is there a dog in the room?", "Is anyone here?", "What's in front of me?", "Is the laptop still there?"):
+        assert is_visual_question(q), q
+    for q in ("What is the capital of France?", "Give me one tip for sleeping better.",
+              "How far away is the moon?", "What time does the train leave?", "What's the weather like?",
+              "How many days are in a leap year?", "Who wrote Hamlet?"):
+        assert not is_visual_question(q), q
 
 
 # ------------------------------------------------------------------ retry and fallback

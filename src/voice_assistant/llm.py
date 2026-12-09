@@ -67,8 +67,11 @@ class OllamaChat:
                 f"Model '{self.cfg.model}' not found in Ollama. Run:  ollama pull {self.cfg.model}"
             )
 
-    def options(self) -> dict:
-        options = {"temperature": self.cfg.temperature, "num_predict": self.cfg.num_predict}
+    def options(self, camera: bool = False) -> dict:
+        temperature = self.cfg.temperature
+        if camera and self.cfg.camera_temperature is not None:
+            temperature = self.cfg.camera_temperature
+        options = {"temperature": temperature, "num_predict": self.cfg.num_predict}
         if self.cfg.num_ctx:
             options["num_ctx"] = self.cfg.num_ctx
         if self.cfg.seed is not None:
@@ -91,7 +94,9 @@ class OllamaChat:
 
     def _messages(self, user_text: str, context: Optional[str] = None) -> List[dict]:
         keep = self.history[-2 * self.cfg.max_history_turns:] if self.cfg.max_history_turns else []
-        system = [{"role": "system", "content": self.cfg.system_prompt.strip()}]
+        prompt = (self.cfg.camera_system_prompt if context and self.cfg.camera_system_prompt
+                  else self.cfg.system_prompt)
+        system = [{"role": "system", "content": prompt.strip()}]
         # Fresh context (e.g. the camera view) for this turn only: not stored in history, so old views
         # never pile up. It goes in the user turn, AFTER the history: the system prompt and history then
         # stay an unchanged prompt start that Ollama can reuse from its cache when the scene changes.
@@ -114,7 +119,7 @@ class OllamaChat:
                context: Optional[str] = None) -> "queue.Queue[StreamItem]":
         """Start generating in the background. Read Token/Done/Failed items from the queue."""
         out: "queue.Queue[StreamItem]" = queue.Queue()
-        options = self.options()
+        options = self.options(camera=bool(context))
         messages = self._messages(user_text, context)
 
         def worker():

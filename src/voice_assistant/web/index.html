@@ -306,7 +306,8 @@ function onMessage(e) {
       if (m.camera) { $('cam').className = 'on'; if (camOn) startCamera(); }
       break;
     case 'commentary_start':
-      addLog('cam', 'Camera: ' + m.change);
+      // The comment itself follows as text_chunk ("A person appeared."); showing the raw change
+      // ("1 person appeared (1 now)") as well made every comment appear twice.
       botBubble = null;
       break;
     case 'commentary':

@@ -177,12 +177,24 @@ class GroundingCheck:
         return ", ".join(f"{n} x {c}" for c, n in sorted(self.counts.items()))
 
 
+# Words that on their own make a question about the camera.
 VISUAL_QUESTION = re.compile(
-    r"\b(see|seeing|seen|look|looking|camera|view|visible|show|showing|watch|watching|spot|notice|"
-    r"in front|room|around|there|who|what is|what's|what are|how many|anyone|anybody|anything)\b",
+    r"\b(see|seeing|seen|look|looking|camera|view|visible|show me|watch|watching|spot|notice|"
+    r"in front|in the room|in here|around (?:me|here|you)|anyone|anybody|nobody|who is here|who's here|"
+    r"what is here|what's here|what is there|what's there)\b",
     re.IGNORECASE)
+# With an object the detector knows ("how many cups", "is there a dog", "what is the person doing").
+OBJECT_QUESTION = re.compile(
+    r"\b(how many|is there|are there|any|where|doing|holding|wearing|here|there|now|still)\b", re.IGNORECASE)
 
 
 def is_visual_question(text: str) -> bool:
-    """Only answers about the camera are checked; 'should I take an umbrella?' is not one."""
-    return bool(VISUAL_QUESTION.search(text))
+    """Is this question about what the camera sees? Only those get the camera view, the camera rules
+    and the check. "What is the capital of France?" must not: in 0.3.6 it was answered with
+    "I can see the Eiffel Tower". A question counts if it uses a seeing word, or names an object
+    the detector knows together with a word like "how many", "is there" or "doing"."""
+    if VISUAL_QUESTION.search(text):
+        return True
+    if OBJECT_QUESTION.search(text):
+        return any(m.cls is not None for m in find_mentions(text))
+    return False

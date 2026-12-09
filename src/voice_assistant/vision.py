@@ -459,19 +459,22 @@ def is_ipad_source(value) -> bool:
 
 
 def camera_context_text(scene: str) -> str:
-    """What is added to a question while the camera is on: the detector results only. The rules for
-    using them are in the system prompt (with_camera_rules), which stays cached between questions."""
+    """What is added to a question about the camera: the detector results only. The rules for using
+    them are in the camera system prompt (with_camera_rules), which stays cached between questions."""
     return "Camera (object detector): " + scene
 
 
 def with_camera_rules(llm_cfg, vision_cfg):
-    """The question model's settings while the camera is on: camera rules appended to the system
-    prompt, and the camera temperature (0). Ollama caches the system prompt, so the rules cost
-    nothing per question; in the question itself they would be re-read every time (~26 tokens/s)."""
+    """Question-model settings while the camera is on. Questions about the camera get their own system
+    prompt (the usual one with the camera rules after it) and the camera temperature (0); all other
+    questions keep the usual prompt and temperature, so the rules can't leak into them. Both prompts
+    start the same way and each stays unchanged between questions, so Ollama can reuse them from its
+    cache; only the detector results and the question are read afresh."""
     import dataclasses
 
-    return dataclasses.replace(llm_cfg, system_prompt=llm_cfg.system_prompt.strip() + "\n"
-                               + vision_cfg.camera_rules.strip(), temperature=vision_cfg.llm_temperature)
+    return dataclasses.replace(
+        llm_cfg, camera_system_prompt=llm_cfg.system_prompt.strip() + "\n" + vision_cfg.camera_rules.strip(),
+        camera_temperature=vision_cfg.llm_temperature)
 
 
 def vision_context(watcher: "VisionWatcher", snap: Optional["SceneSnapshot"] = None) -> str:
