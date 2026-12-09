@@ -4,7 +4,7 @@ As of 9 December 2026 · Owner: Agish George · Exported from the requirements d
 
 ## Purpose and scope
 
-This specification lists 36 stakeholder requirements and 6 design constraints for the local voice and vision assistant (repository [aag92000/local-voice-assistant](https://github.com/aag92000/local-voice-assistant)). Status is assessed against version 0.3.1 and the measured logs of 8 December 2026.
+This specification lists 37 stakeholder requirements and 6 design constraints for the local voice and vision assistant (repository [aag92000/local-voice-assistant](https://github.com/aag92000/local-voice-assistant)). Status is assessed against version 0.3.1 and the measured logs of 8 December 2026.
 
 Scope covers the whole tool: voice conversation, the iPad front end, camera vision, answer accuracy, observability, reliability, delivery and documentation. Technology the owner did not ask for (YOLO26, faster-whisper, Piper, FastAPI) is a design decision, not a stakeholder requirement, and is not listed.
 
@@ -47,7 +47,7 @@ These are solutions the owner chose explicitly; they bind the design but are not
 
 ## Stakeholder requirements
 
-Of the 36 requirements, 29 are met, 5 are partly met, 1 is not met and 1 is not measured. The gaps are reliable speech recognition, overall response time, and grounded wording beyond object names.
+Of the 37 requirements, 29 are met, 5 are partly met, 1 is not met and 2 are not measured. The gaps are reliable speech recognition, overall response time, and grounded wording beyond object names.
 
 ### Platform and delivery
 
@@ -90,6 +90,7 @@ Of the 36 requirements, 29 are met, 5 are partly met, 1 is not met and 1 is not 
 | StR-20 | While the scene is unchanged, the assistant shall not repeat a comment or announce that nothing is recognised. | U, 8 Dec | Log analysis: comments reversed within 30 s | Partly met | Reversals fell from 78% (0.3.0) to 14% (0.3.1) |
 | StR-21 | While the assistant is answering a question, camera processing shall not slow the answer down. | I, 8 Dec logs | Log analysis with and without the camera | Not measured | Detection drops to 1 fps during answers; effect on answer time not yet isolated |
 | StR-22 | When the scene changes, the comment shall describe the scene as it is now and arrive promptly (target to be agreed). | I, 8 Dec logs | Log analysis against the agreed target | Partly met | Queued changes are merged; change to first word: median 7.97 s (0.3.1) |
+| StR-37 | The owner shall be able to see, on the PC, the camera picture with a box and the class name for each detected object. | U, 9 Dec | Demonstration | Not measured | Camera window built and tested in code (0.3.7); not yet seen on the owner's PC |
 
 ### Answer accuracy
 

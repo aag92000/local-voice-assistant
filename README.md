@@ -42,8 +42,8 @@ The diagram above is the voice path only. The full set, including the iPad link,
 | Document | What it holds |
 | --- | --- |
 | [docs/architecture.md](docs/architecture.md) | System context, function-to-tool mapping, voice, iPad link, vision, grounding and timing diagrams |
-| [docs/requirements/stakeholder-requirements.md](docs/requirements/stakeholder-requirements.md) | 36 stakeholder requirements and 6 design constraints, with status against 0.3.1 |
-| [docs/requirements/system-requirements.md](docs/requirements/system-requirements.md) | 70 system requirements traced to their stakeholder parents |
+| [docs/requirements/stakeholder-requirements.md](docs/requirements/stakeholder-requirements.md) | 37 stakeholder requirements and 6 design constraints, with status against 0.3.1 |
+| [docs/requirements/system-requirements.md](docs/requirements/system-requirements.md) | 71 system requirements traced to their stakeholder parents |
 | [docs/FMEA.md](docs/FMEA.md) | Failure modes and effects analysis with risk priority numbers |
 | [docs/perf/README.md](docs/perf/README.md) | Latency baseline and results by version |
 
@@ -142,10 +142,14 @@ flowchart LR
     CAM[Webcam / video file<br/>OpenCV, newest frame only] --> YOLO[YOLO26n + tracker<br/>Ultralytics, CPU]
     YOLO --> SUM[Scene summary<br/>counts + left/centre/right]
     SUM --> CHG[Change detector<br/>1 s debounce, 8 s cooldown]
-    CHG -->|watch mode| LLM[Ollama]
-    SUM -->|--vision: context for each question| LLM
+    CHG -->|watch mode| TPL[Template comment]
+    TPL --> TTS
+    SUM -->|--vision: context for each question| LLM[Ollama]
     LLM --> TTS[Piper → speaker]
+    YOLO --> WIN[Camera window on the PC<br/>boxes + class names]
 ```
+
+**Camera window.** Whenever vision is running, a window on the PC shows the latest frame with a box and label (class, confidence, tracking number) for each detection. This works with the webcam and with the iPad camera. Green boxes are objects the assistant counts; grey boxes are detections below the confidence needed to count. The bar at the top shows the counts, YOLO time and frame rate, and says when detection is slowed while the assistant answers. Press `q` in the window (or close it) to hide it; detection carries on. Add `--no-show`, or set `vision.show_window: false` in `config.yaml`, to run without it.
 
 **Install once**
 
@@ -160,7 +164,7 @@ The first run downloads `yolo26n.pt` (about 5 MB) automatically.
 | Command | What it does |
 |---|---|
 | `python -m voice_assistant --watch` | Speaks when something changes in view |
-| `python -m voice_assistant --watch --show` | Same, with a window showing the detection boxes |
+| `python -m voice_assistant --watch --no-show` | Same, without the camera window |
 | `python -m voice_assistant --vision --text` | Type "what do you see?" |
 | `python -m voice_assistant --vision` | Ask by voice |
 | `python -m voice_assistant --vision --serve` | Ask from the iPad; the PC webcam watches |
@@ -304,6 +308,7 @@ faster-whisper uses an NVIDIA GPU automatically if CUDA 12 cuBLAS and cuDNN 9 li
 - [x] 0.3.4: back to `llama3.2:3b`; comment prompt without an example; camera context after the history so Ollama can reuse the cached prompt start; check reads "two now"
 - [x] 0.3.5: scene comments built from templates in code ("A cup appeared."), no language model
 - [x] 0.3.6: camera answers as full sentences ("I can see two cups and one person."); camera rules in the cached system prompt
+- [x] 0.3.7: camera window on the PC with boxes and class names (green counted, grey below threshold), on by default
 - [ ] Barge-in: stop speaking when the user starts talking
 - [ ] `docs/RESULTS.md` with benchmark results
 

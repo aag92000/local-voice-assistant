@@ -37,7 +37,7 @@ class Detection:
 @dataclass
 class SceneSnapshot:
     counts: Dict[str, int]
-    objects: List[dict]                        # [{"name", "id", "position", "size"}]
+    objects: List[dict]                        # [{"name", "id", "conf", "box", "position", "size"}]
     frame_time: float                          # perf_counter() when the frame was captured
     infer_ms: float
     status: str = "ok"                         # ok | camera_lost | no_frames_yet
@@ -156,7 +156,7 @@ def summarise(detections: Sequence[Detection], width: int, height: int, frame_ti
         if d.conf < (keep if already_counted else min_conf):
             continue
         counts[d.name] = counts.get(d.name, 0) + 1
-        objects.append({"name": d.name, "id": d.track_id,
+        objects.append({"name": d.name, "id": d.track_id, "conf": round(d.conf, 3), "box": d.box,
                         "position": position_of(d.box, width), "size": size_of(d.box, width, height)})
     return SceneSnapshot(counts=counts, objects=objects, frame_time=frame_time, infer_ms=infer_ms)
 
@@ -420,7 +420,6 @@ class YoloDetector:
 
         self.cfg = cfg
         self.model = YOLO(cfg.model)                 # downloads yolo26n.pt on first use
-        self.annotated = None
         self._warm_up()
 
     def _warm_up(self) -> None:
@@ -437,8 +436,6 @@ class YoloDetector:
         # until they drop below it (summarise applies min_conf to new ones).
         result = self.model.track(frame, persist=True, verbose=False, imgsz=self.cfg.imgsz,
                                   conf=min(self.cfg.min_conf, self.cfg.keep_conf), device=self.cfg.device)[0]
-        if self.cfg.show_window:
-            self.annotated = result.plot()
         boxes = result.boxes
         if boxes is None or len(boxes) == 0:
             return []
@@ -561,6 +558,11 @@ class VisionWatcher:
         self.frames_processed = 0
         self.busy = None                       # a BusyFlag: detection slows to cfg.busy_fps while it is set
         self.throttled = False
+        self.window = None                     # a viewer.CameraWindow when cfg.show_window is on
+        if cfg.show_window:
+            from .viewer import CameraWindow
+
+            self.window = CameraWindow(verbose=verbose)
         self.timings: "collections.deque[FrameTiming]" = collections.deque(maxlen=120)
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._run, daemon=True, name="vision")
@@ -641,6 +643,8 @@ class VisionWatcher:
                 return
             self._camera_status(not stale, started)
             if frame is None or seq == last_seq:
+                if self.window is not None:
+                    self.window.pump()
                 self._stop.wait(0.01)
                 continue
             last_seq = seq
@@ -671,8 +675,11 @@ class VisionWatcher:
             if event is not None:
                 event.frame = timing.as_dict()
                 self.events.put(event)
-            if self.cfg.show_window:
-                self._show()
+            if self.window is not None:
+                from .viewer import draw_frame
+
+                self.window.show(draw_frame(frame, dets, raw.objects, {
+                    "counts": snap.counts, "yolo_ms": infer_ms, "fps": self.fps, "slowed": self.throttled}))
             elapsed = time.perf_counter() - started
             self.fps = 0.9 * self.fps + 0.1 * (1.0 / max(elapsed, 1e-3)) if self.fps else 1.0 / max(elapsed, 1e-3)
             self.throttled = bool(self.busy is not None and self.busy.busy and busy_period)
@@ -680,14 +687,3 @@ class VisionWatcher:
             if min_period > elapsed:
                 self._stop.wait(min_period - elapsed)
 
-    def _show(self) -> None:
-        img = getattr(self.detector, "annotated", None)
-        if img is None:
-            return
-        try:
-            import cv2
-
-            cv2.imshow("Voice assistant - camera", img)
-            cv2.waitKey(1)
-        except Exception:  # noqa: BLE001 - headless OpenCV builds have no window support
-            self.cfg.show_window = False

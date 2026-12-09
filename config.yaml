@@ -80,7 +80,8 @@ vision:                       # Phase 5: webcam -> object detection -> reasoning
   debounce_s: 1.0             # a change must hold this long before it counts (stops flicker)
   min_event_interval_s: 8     # at most one spoken comment per this many seconds (stops chatter)
   stale_after_s: 2.0          # older than this, the view counts as unavailable
-  show_window: false          # true = show the camera with boxes drawn (needs desktop OpenCV)
+  show_window: true           # window on the PC with the camera picture, boxes and class names
+                              # (green = counted, grey = below the confidence needed). Press q to hide it.
   latency_csv: logs/vision_latency.csv
   # When source is "ipad" (use with --serve): the iPad's camera sends frames to the PC
   ipad_fps: 4                 # frames per second sent over Wi-Fi (about 40 KB each)

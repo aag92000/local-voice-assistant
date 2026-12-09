@@ -1,6 +1,6 @@
 # Architecture
 
-Version 0.3.6. Six diagrams describe the tool from the outside in: what runs where, which tool implements each function, and how voice, the iPad link, vision, grounding and timing work. Requirement IDs (StR, SyR) refer to [the requirements](requirements/).
+Version 0.3.7. Six diagrams describe the tool from the outside in: what runs where, which tool implements each function, and how voice, the iPad link, vision, grounding and timing work. Requirement IDs (StR, SyR) refer to [the requirements](requirements/).
 
 ## 1. System context
 
@@ -50,6 +50,7 @@ flowchart LR
 | Frame capture | OpenCV (webcam, file); iPad camera via WebSocket | `vision.py` | newest frame only; stale after 2 s |
 | Object detection and tracking | Ultralytics YOLO26n with its default BoT-SORT tracker (needs `lap`) | `vision.py` | 480 px, CPU, 8 fps (1 fps while busy) |
 | Scene change detection | Own hysteresis, absence hold, change detector | `vision.py`, `watch.py` | conf 0.5 / 0.3, 4 s, 1 s, 8 s, 30 s |
+| Camera window on the PC | OpenCV HighGUI | `viewer.py` | latest frame, green boxes for counted objects, grey below threshold; `q` hides it |
 | Grounding check | Own COCO vocabulary check | `grounding.py` | 80 classes, synonyms, retry once |
 | Latency logging and comparison | CSV logs, `compare_runs.py`, `plot_latency.py` | `latency.py`, `watch.py`, `scripts/` | build label on every row |
 | Configuration | YAML | `config.py`, `config.yaml` | every tunable value |
@@ -125,6 +126,7 @@ flowchart TB
     SUM --> CTX["Camera context<br/>for questions"]
     CTX --> ASK[Voice pipeline]
     BUSY["Busy flag<br/>STT or model working"] -.-> YOLO
+    HYS --> WIN["Camera window on the PC<br/>boxes, class names, counts"]
 ```
 
 ## 6. Grounding check
@@ -151,7 +153,7 @@ Positions and actions are not checked yet (SyR-50).
 
 ## 7. Timing points
 
-Every row in the logs carries a build label, for example `0.3.6+<commit> llm=llama3.2:3b ctx=2048 stt=base.en yolo=480@8` (SyR-54).
+Every row in the logs carries a build label, for example `0.3.7+<commit> llm=llama3.2:3b ctx=2048 stt=base.en yolo=480@8` (SyR-54).
 
 ```mermaid
 flowchart LR

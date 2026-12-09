@@ -42,6 +42,7 @@ def parse_args(argv=None):
     p.add_argument("--camera", metavar="SOURCE",
                    help="webcam number (0, 1, ...), 'ipad' (needs --serve), or a video file to replay")
     p.add_argument("--show", action="store_true", help="show the camera picture with detection boxes")
+    p.add_argument("--no-show", action="store_true", help="don't open the camera window")
     p.add_argument("--mute", action="store_true", help="don't play audio (still synthesises, for timing)")
     p.add_argument("--save-audio", action="store_true", help="save each spoken utterance for later replay")
     p.add_argument("--model", help="override the Ollama model, e.g. qwen2.5:3b")
@@ -70,6 +71,8 @@ def main(argv=None) -> int:
         cfg.vision.source = args.camera
     if args.show:
         cfg.vision.show_window = True
+    if args.no_show:
+        cfg.vision.show_window = False
 
     from .vision import is_ipad_source
 

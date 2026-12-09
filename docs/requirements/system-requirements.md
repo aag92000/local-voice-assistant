@@ -2,13 +2,13 @@
 
 As of 9 December 2026 · Owner: Agish George · Exported from the requirements doc; parents are in [stakeholder-requirements.md](stakeholder-requirements.md).
 
-70 system requirements allocate the 36 stakeholder requirements and 6 design constraints to eight parts of the tool. Against version 0.3.6, 65 are met, 1 is partly met, 2 are not met and 2 are not measured.
+71 system requirements allocate the 37 stakeholder requirements and 6 design constraints to eight parts of the tool. Against version 0.3.7, 66 are met, 1 is partly met, 2 are not met and 2 are not measured.
 
 ## How to read
 
-Each system requirement states what the tool must do in measurable terms, using the values in config.yaml for version 0.3.6.
+Each system requirement states what the tool must do in measurable terms, using the values in config.yaml for version 0.3.7.
 
-- **ID:** SyR-01 to SyR-70, grouped by the part of the tool that implements them. The parts are shown in [docs/architecture.md](../architecture.md).
+- **ID:** SyR-01 to SyR-71, grouped by the part of the tool that implements them. The parts are shown in [docs/architecture.md](../architecture.md).
 - **Parent:** the stakeholder requirements (StR) or design constraints (C) the requirement serves. "Added" marks the 6 requirements introduced by design with no stakeholder parent; the reason for each is given below.
 - **Verification:** Test (unit or integration test in the repository), Log (analysis of measured runs), Inspection (code, config or documents) or Demonstration (run on the owner's PC and iPad).
 - **Status:** against version 0.3.1. A system requirement can be met while its stakeholder parent is not; for example, the 10 s speech-recognition timeout works as specified, yet questions are still lost (StR-09).
@@ -86,6 +86,7 @@ SyR-09 is not measured because utterance length is not yet logged (see SyR-58).
 | SyR-43 | The system shall run one detection on a blank image at start-up, before processing real frames. | Added | Test | Met |
 | SyR-44 | The system shall ignore any object classes listed in the configuration. | StR-20 | Test | Met |
 | SyR-69 | When a scene change is confirmed, the system shall build the spoken comment from the detector's counts with fixed sentence templates, without the language model, grouping objects that appeared and objects that left ("A cup appeared.", "Two cups left; none now."). | StR-19, StR-22, StR-23 | Test | Met |
+| SyR-71 | While vision is running with the window setting on (the default), the system shall show on the PC the latest frame with a box, class name, confidence and tracking number for each detection, green for counted objects and grey for detections below the counting threshold, with the counts, YOLO time and frame rate; if the window cannot be opened, the system shall say so once and carry on without it. | StR-37 | Test; Demonstration | Met |
 
 SyR-41 is partly met: 14% of comments in the 0.3.1 run still reversed the previous one within 30 s.
 
@@ -189,6 +190,7 @@ Every stakeholder requirement and design constraint is covered by at least one s
 | StR-34 | Model timeout | SyR-18, 19 |
 | StR-35 | Architecture diagrams | SyR-66 |
 | StR-36 | FMEA with RPN | SyR-67 |
+| StR-37 | Camera window | SyR-71 |
 | C-01 | Ollama | SyR-11 |
 | C-02 | Windows PC, CPU only | SyR-07, 35 |
 | C-03 | GitHub repository | SyR-62 |
