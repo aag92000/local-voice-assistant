@@ -31,9 +31,21 @@ Three threads run concurrently: the main thread reads tokens and splits them int
 | Stage | Library | Notes |
 |---|---|---|
 | Voice activity detection | Silero VAD (ONNX model bundled with faster-whisper) | No PyTorch needed. Custom streaming wrapper keeps model state between 32 ms frames |
-| Speech-to-text | faster-whisper (`small.en` default) | NVIDIA GPU if available, automatic CPU fallback |
+| Speech-to-text | faster-whisper (`base.en` default) | NVIDIA GPU if available, automatic CPU fallback |
 | Language model | Ollama (`llama3.2:3b` default) | Streaming, seeded, history-limited |
 | Text-to-speech | Piper (`en_GB-alba-medium`) | Windows SAPI voice as fallback |
+
+The diagram above is the voice path only. The full set, including the iPad link, the vision pipeline, the grounding check and the timing points, is in [docs/architecture.md](docs/architecture.md).
+
+## Documentation
+
+| Document | What it holds |
+| --- | --- |
+| [docs/architecture.md](docs/architecture.md) | System context, function-to-tool mapping, voice, iPad link, vision, grounding and timing diagrams |
+| [docs/requirements/stakeholder-requirements.md](docs/requirements/stakeholder-requirements.md) | 36 stakeholder requirements and 6 design constraints, with status against 0.3.1 |
+| [docs/requirements/system-requirements.md](docs/requirements/system-requirements.md) | 67 system requirements traced to their stakeholder parents |
+| [docs/FMEA.md](docs/FMEA.md) | Failure modes and effects analysis with risk priority numbers |
+| [docs/perf/README.md](docs/perf/README.md) | Latency baseline and results by version |
 
 ## Quick start (Windows)
 
@@ -46,7 +58,7 @@ powershell -ExecutionPolicy Bypass -File .\setup_windows.ps1
 .\.venv\Scripts\Activate.ps1
 ```
 
-The setup script creates a virtual environment, installs everything, downloads the Piper voice into `voices/` and pulls the Ollama model. The first run also downloads the Whisper model (about 480 MB for `small.en`) automatically.
+The setup script creates a virtual environment, installs everything, downloads the Piper voice into `voices/` and pulls the Ollama model. The first run also downloads the Whisper model (about 145 MB for `base.en`) automatically.
 
 ## Usage
 
