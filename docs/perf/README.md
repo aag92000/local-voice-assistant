@@ -64,6 +64,30 @@ The model's first word was the largest segment (3.3-4.1 s), and on a CPU much of
 
 To measure the prompts on their own, without a camera session: `python scripts/bench_prompts.py` (see the README).
 
+### Prompt benchmark, 9 Dec 2026 (`bench_prompts.py`, 2 repeats, 0.3.2 prompts against 0.3.3)
+
+Prompt tokens fell by half for every request type (camera questions 472 → 236, comments 190 → 97, general 325 → 177).
+On this CPU, Ollama reads an uncached prompt at about 26 tokens/s with 3b and 45 tokens/s with 1b. The first
+word therefore depends mostly on how much of the prompt is new to Ollama, rather than on the model's writing speed.
+
+| Model's first word (median / 90th percentile) | 1b, 0.3.2 | 1b, 0.3.3 | 3b, 0.3.2 | 3b, 0.3.3 |
+|---|---|---|---|---|
+| Camera question | 6.61 / 8.36 s | 0.51 / 5.44 s | 11.14 / 14.14 s | 0.83 / 8.85 s |
+| Scene comment | 1.09 / 1.52 s | 0.60 / 0.89 s | 1.76 / 2.32 s | 1.02 / 1.44 s |
+| General question | 0.52 / 4.18 s | 0.50 / 2.26 s | 0.91 / 6.80 s | 0.86 / 4.13 s |
+
+| Accuracy | 1b, 0.3.2 | 1b, 0.3.3 | 3b, 0.3.2 | 3b, 0.3.3 |
+|---|---|---|---|---|
+| Camera answers failing the check | 75% | 75% | 75% | **0%** |
+| Comments failing the check | 19% | **88%** | 0% | 25% |
+| Comments over 12 words | 13% | 13% | 63% | 0% |
+
+- The 3b camera answers improved most: no invented objects (0.3.2: "a small Christmas tree in the corner", "one dog in the room").
+- The new comment prompt backfired. Both models copied its example "1 more cup (2 now)": 1b produced lines like "2 chairs (2 now)", and 3b said "1 more cup appeared; there are two now" with one cup in view, which the check misses because "two now" has no object word.
+- The check wrongly rejected "1 cell phone and 2 cups are no longer visible": the "no longer" was too far from "cell phone".
+- 1b invents objects and actions with either prompt, so it isn't suitable for camera use on its own.
+- The 90th percentiles are the requests whose prompt start was not cached. The camera context sits before the history, so a new scene makes Ollama re-read the history too.
+
 ## Changes in 0.3.2 (smaller language model)
 
 The default model is now `llama3.2:1b` instead of `llama3.2:3b`. "First word" (model first token) was
