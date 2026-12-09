@@ -35,7 +35,7 @@ SyR-09 is not measured because utterance length is not yet logged (see SyR-58).
 
 | ID | Requirement | Parent | Verification | Status |
 | --- | --- | --- | --- | --- |
-| SyR-11 | The system shall generate answers with the llama3.2:3b model served by Ollama on the same PC (localhost:11434). | StR-01, C-01 | Inspection | Met |
+| SyR-11 | The system shall generate answers with the llama3.2:1b model served by Ollama on the same PC (localhost:11434). | StR-01, C-01 | Inspection | Met |
 | SyR-12 | The system shall stream the model's output and pass each complete sentence to display and speech as soon as the sentence ends. | StR-11, StR-14 | Test | Met |
 | SyR-13 | The system shall instruct the model to answer in short spoken sentences, with no markdown, lists, code or emoji. | StR-06 | Inspection | Met |
 | SyR-14 | The system shall give the model the last 6 question-and-answer turns as conversation context. | Added | Test | Met |
@@ -107,7 +107,7 @@ SyR-50 is not met: positions and actions are not checked today (open point in th
 | --- | --- | --- | --- | --- |
 | SyR-52 | For each voice turn, the system shall log to logs/latency.csv the time of: end of speech, transcription done, camera context ready, model request, first token, first sentence, first audio, playback start, model done, text shown, reply shown and end of turn, with the derived durations. | StR-29 | Inspection | Met |
 | SyR-53 | For each camera event, the system shall log to logs/vision_latency.csv: frame upload time, queue wait, frame to detector, detection time, change confirmation, camera context to first token, model first token, first audio, text display time and end-to-end time. | StR-28 | Inspection | Met |
-| SyR-54 | Every log row shall carry a build label giving the version, code commit, speech model, and detector image size and frame rate. | StR-30 | Inspection | Met |
+| SyR-54 | Every log row shall carry a build label giving the version, code commit, language model, speech model, and detector image size and frame rate. | StR-30 | Inspection | Met |
 | SyR-55 | The system shall log every retried and every blocked camera answer as an event, with the rejected words. | StR-27 | Test | Met |
 | SyR-56 | The comparison script shall report the median and 95th percentile of each stage, the retry, block and speech-timeout rates for each build, and the change against a saved baseline. | StR-31 | Demonstration | Met |
 | SyR-57 | The system shall print a status line to the console every 30 s and send detection figures to the iPad every 2 s. | StR-31 | Demonstration | Met |

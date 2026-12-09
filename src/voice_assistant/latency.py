@@ -145,7 +145,7 @@ class TurnTimer:
 
 def build_label(cfg=None) -> str:
     """Which code and settings produced a log row, so runs can be compared later
-    (scripts/compare_runs.py groups by it). E.g. '0.2.0+24cd213 stt=base.en yolo=480@8'."""
+    (scripts/compare_runs.py groups by it). E.g. '0.3.2+24cd213 llm=llama3.2:1b stt=base.en yolo=480@8'."""
     import subprocess
 
     from . import __version__
@@ -159,7 +159,7 @@ def build_label(cfg=None) -> str:
     except Exception:  # noqa: BLE001 - no git: the version alone will do
         pass
     if cfg is not None:
-        label += f" stt={cfg.stt.model} yolo={cfg.vision.imgsz}@{cfg.vision.max_fps:g}"
+        label += f" llm={cfg.llm.model} stt={cfg.stt.model} yolo={cfg.vision.imgsz}@{cfg.vision.max_fps:g}"
     return label
 
 

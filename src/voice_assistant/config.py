@@ -36,7 +36,7 @@ class SttConfig:
 @dataclass
 class LlmConfig:
     host: str = "http://localhost:11434"
-    model: str = "llama3.2:3b"
+    model: str = "llama3.2:1b"
     temperature: float = 0.3
     seed: Optional[int] = 42
     num_predict: int = 200

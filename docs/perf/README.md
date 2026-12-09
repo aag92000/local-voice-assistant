@@ -46,6 +46,14 @@ hysteresis per tracked object, a 4 s absence hold, and no comment when a change 
 within 30 s. Expect far fewer comments per session. "Gone" comments arrive about 4 s later by design, so
 `total` for those events rises. Suppressed flickers are counted as `flicker_suppressed` in /metrics.
 
+## Changes in 0.3.2 (smaller language model)
+
+The default model is now `llama3.2:1b` instead of `llama3.2:3b`. "First word" (model first token) was
+the largest remaining segment at about 3.8 s, and a 1B model should start answering sooner on a CPU.
+The risk is weaker instruction-following: watch `retry_rate` and `blocked_rate` (invented objects) and
+answer quality, and compare against the 0.3.1 rows. The build label now includes the model
+(`llm=llama3.2:1b`), so runs with `--model llama3.2:3b` are grouped separately.
+
 ## Comparing
 
 Every log row now carries a `build` label (version, commit and key settings), so runs never get mixed up.

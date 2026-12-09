@@ -25,7 +25,7 @@ stt:
 
 llm:
   host: http://localhost:11434
-  model: llama3.2:3b
+  model: llama3.2:1b         # 1b: faster first word on a CPU; llama3.2:3b follows instructions better
   temperature: 0.3
   seed: 42
   num_predict: 200            # cap on answer length (tokens)

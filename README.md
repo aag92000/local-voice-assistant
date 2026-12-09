@@ -32,7 +32,7 @@ Three threads run concurrently: the main thread reads tokens and splits them int
 |---|---|---|
 | Voice activity detection | Silero VAD (ONNX model bundled with faster-whisper) | No PyTorch needed. Custom streaming wrapper keeps model state between 32 ms frames |
 | Speech-to-text | faster-whisper (`base.en` default) | NVIDIA GPU if available, automatic CPU fallback |
-| Language model | Ollama (`llama3.2:3b` default) | Streaming, seeded, history-limited |
+| Language model | Ollama (`llama3.2:1b` default) | Streaming, seeded, history-limited |
 | Text-to-speech | Piper (`en_GB-alba-medium`) | Windows SAPI voice as fallback |
 
 The diagram above is the voice path only. The full set, including the iPad link, the vision pipeline, the grounding check and the timing points, is in [docs/architecture.md](docs/architecture.md).
@@ -246,8 +246,8 @@ Record a fixed set of 20–30 questions once with `--save-audio`, then replay th
 | Experiment | Command-line variation | What to look for |
 |---|---|---|
 | Whisper size | `--stt-model tiny.en / base.en / small.en` | STT ms vs transcription accuracy |
-| LLM choice | `--model llama3.2:3b / qwen2.5:3b / phi4-mini` | TTFT, tokens/s, answer quality |
-| Quantisation | e.g. `llama3.2:3b-instruct-q4_K_M` vs `-q8_0` | Speed vs quality trade-off |
+| LLM choice | `--model llama3.2:1b / llama3.2:3b / qwen2.5:3b / phi4-mini` | TTFT, tokens/s, answer quality |
+| Quantisation | e.g. `llama3.2:1b-instruct-q4_K_M` vs `-q8_0` | Speed vs quality trade-off |
 | Endpointing | `vad.min_silence_ms` 1000 / 1500 / 2000 | Latency vs cutting the user off (FMEA #13) |
 | GPU vs CPU | `stt.device: cpu` vs `cuda` | Size of the STT share of the budget |
 
@@ -289,6 +289,9 @@ faster-whisper uses an NVIDIA GPU automatically if CUDA 12 cuBLAS and cuDNN 9 li
 - [x] Phase 5: webcam vision (YOLO26 + tracking), spoken scene commentary, camera context for questions
 - [x] Phase 5b: the iPad as the camera, with comments spoken on the iPad
 - [x] 0.2.0: bottleneck fixes from measured logs (merged comments, YOLO slowed while busy, Whisper base.en, shorter comments)
+- [x] 0.3.0: grounding check on camera answers (COCO classes, retry once, temperature 0)
+- [x] 0.3.1: no repeated comments for an unchanged scene
+- [x] 0.3.2: default model `llama3.2:1b` for a faster first word; model added to the build label
 - [ ] Barge-in: stop speaking when the user starts talking
 - [ ] `docs/RESULTS.md` with benchmark results
 
