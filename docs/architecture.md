@@ -1,6 +1,6 @@
 # Architecture
 
-Version 0.4.2. Six diagrams describe the tool from the outside in: what runs where, which tool implements each function, and how voice, the iPad link, vision, grounding and timing work. Requirement IDs (StR, SyR) refer to [the requirements](requirements/).
+Version 0.4.3. Six diagrams describe the tool from the outside in: what runs where, which tool implements each function, and how voice, the iPad link, vision, grounding and timing work. Requirement IDs (StR, SyR) refer to [the requirements](requirements/).
 
 ## 1. System context
 
@@ -49,7 +49,7 @@ flowchart LR
 | iPad link | FastAPI, uvicorn, WebSocket, self-signed TLS | `server.py` | port 8443 |
 | Frame capture | OpenCV (webcam, file); iPad camera via WebSocket | `vision.py` | newest frame only; stale after 2 s |
 | Object detection and tracking | Ultralytics YOLO26n with its default BoT-SORT tracker (needs `lap`) | `vision.py` | 480 px, CPU, 8 fps (1 fps while busy) |
-| Scene change detection | Own hysteresis, absence hold, change detector | `vision.py`, `watch.py` | conf 0.5 / 0.3, 4 s, 1 s, 4 s, 30 s |
+| Scene change detection | Own hysteresis, absence hold, change detector | `vision.py`, `watch.py` | conf 0.5 / 0.3, 4 s, 2 s, 4 s, 30 s |
 | Camera window on the PC | OpenCV HighGUI | `viewer.py` | latest frame, green boxes for counted objects, grey below threshold; `q` hides it |
 | Recognising household members | OpenCV YuNet (face) + SFace (fingerprint) | `faces.py` | match 0.42, margin 0.05; new tracks then every 2 s / 10 s; max 2 faces per frame; fingerprints in `faces/` |
 | Grounding check | Own COCO vocabulary check | `grounding.py` | 80 classes, synonyms, retry once |
@@ -120,9 +120,9 @@ flowchart TB
     YOLO --> HYS["Confidence hysteresis<br/>count at 0.5, keep to 0.3"]
     HYS --> SUM["Scene summary<br/>counts + left, centre, right"]
     SUM --> HOLD["Absence hold 4 s"]
-    HOLD --> CHG["Change detector<br/>holds 1 s, max 1 comment per 4 s<br/>no reversal within 30 s"]
+    HOLD --> CHG["Change detector<br/>holds 2 s, max 1 comment per 4 s<br/>no reversal within 30 s"]
     CHG --> Q[("Event queue<br/>merged while waiting")]
-    Q --> COM["Template comment, no model<br/>A cup appeared. / Two cups left; none now."]
+    Q --> COM["Template comment, no model<br/>arrivals spoken, departures text only"]
     COM --> OUT[Speak and show comment]
     SUM --> CTX["Camera context<br/>for questions"]
     CTX --> ASK[Voice pipeline]

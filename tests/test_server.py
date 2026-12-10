@@ -64,7 +64,13 @@ def run_turn(ws, ack=True):
         m = json.loads(ws.receive_text())
         msgs.append(m)
         if m["type"] == "audio":
-            wav = ws.receive_bytes()
+            # Like the iPad page: a status message may arrive between the header and its WAV bytes.
+            while True:
+                raw = ws.receive()
+                if raw.get("bytes") is not None:
+                    wav = raw["bytes"]
+                    break
+                msgs.append(json.loads(raw["text"]))
             assert wav[:4] == b"RIFF"
             if ack:
                 ws.send_text(json.dumps({"type": "started", "seq": m["seq"]}))

@@ -2,11 +2,11 @@
 
 As of 9 December 2026 · Owner: Agish George · Exported from the requirements doc; parents are in [stakeholder-requirements.md](stakeholder-requirements.md).
 
-75 system requirements allocate the 39 stakeholder requirements and 6 design constraints to eight parts of the tool. Against version 0.4.2, 69 are met, 1 is partly met, 2 are not met and 3 are not measured.
+75 system requirements allocate the 39 stakeholder requirements and 6 design constraints to eight parts of the tool. Against version 0.4.3, 69 are met, 1 is partly met, 2 are not met and 3 are not measured.
 
 ## How to read
 
-Each system requirement states what the tool must do in measurable terms, using the values in config.yaml for version 0.4.2.
+Each system requirement states what the tool must do in measurable terms, using the values in config.yaml for version 0.4.3.
 
 - **ID:** SyR-01 to SyR-75, grouped by the part of the tool that implements them. The parts are shown in [docs/architecture.md](../architecture.md).
 - **Parent:** the stakeholder requirements (StR) or design constraints (C) the requirement serves. "Added" marks the 6 requirements introduced by design with no stakeholder parent; the reason for each is given below.
@@ -79,13 +79,13 @@ SyR-09 is not measured because utterance length is not yet logged (see SyR-58).
 | SyR-36 | While speech recognition or the model is working, the system shall limit detection to 1 frame per second. | StR-21 | Test | Met |
 | SyR-37 | The system shall count a newly seen object only at confidence 0.5 or above, and shall keep counting an object it is already tracking down to confidence 0.3. | StR-20 | Test | Met |
 | SyR-38 | The system shall count an object as gone only after it has been missing for 4 s. | StR-20 | Test | Met |
-| SyR-39 | The system shall report a change in the scene only after the change has held for 1 s. | StR-20 | Test | Met |
+| SyR-39 | The system shall report a change in the scene only after the change has held for 2 s. | StR-20 | Test | Met |
 | SyR-40 | The system shall speak at most one scene comment every 4 s, merging changes that arrive in the meantime into one comment. | StR-19, StR-20, StR-22 | Test | Met |
 | SyR-41 | If a change reverses the previous spoken change within 30 s, then the system shall not speak it. | StR-20 | Test; Log | Partly met |
 | SyR-42 | The system shall summarise the scene as object counts with a left, centre or right position, and shall add that summary to any question about the camera view, in the question itself after the conversation history, so that the system prompt and history stay unchanged between views. | StR-17 | Test | Met |
 | SyR-43 | The system shall run one detection on a blank image at start-up, before processing real frames. | Added | Test | Met |
 | SyR-44 | The system shall ignore any object classes listed in the configuration. | StR-20 | Test | Met |
-| SyR-69 | When a scene change is confirmed, the system shall build the spoken comment from the detector's counts with fixed sentence templates, without the language model, grouping objects that appeared and objects that left ("A cup appeared.", "Two cups left; none now."). | StR-19, StR-22, StR-23 | Test | Met |
+| SyR-69 | When a scene change is confirmed, the system shall build the spoken comment from the detector's counts with fixed sentence templates, without the language model, grouping objects that appeared and objects that left ("A cup appeared.", "Two cups left; none now."); it shall speak only the sentences about arrivals and show sentences about departures as text only. | StR-19, StR-22, StR-23 | Test | Met |
 | SyR-71 | While vision is running with the window setting on (the default), the system shall show on the PC the latest frame with a box, class name, confidence and tracking number for each detection, green for counted objects and grey for detections below the counting threshold, with the counts, YOLO time and frame rate; if the window cannot be opened, the system shall say so once and carry on without it. | StR-37 | Test; Demonstration | Met |
 | SyR-72 | The iPad page shall let the user add a person by name from photos in the photo library, converting each to JPEG; the PC shall keep only a face fingerprint from the largest face in each photo, skip photos without a usable face, and report how many were used. | StR-38, StR-39 | Test | Met |
 | SyR-73 | The system shall name a tracked person only when their face matches an enrolled person with a similarity of at least 0.42 and at least 0.05 more than any other person, checking each person track when it appears, then every 2 s while unknown and every 10 s once named, and at most 2 faces per frame. | StR-38 | Test; Log | Not measured |

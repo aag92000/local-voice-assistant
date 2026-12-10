@@ -46,6 +46,15 @@ hysteresis per tracked object, a 4 s absence hold, and no comment when a change 
 within 30 s. Expect far fewer comments per session. "Gone" comments arrive about 4 s later by design, so
 `total` for those events rises. Suppressed flickers are counted as `flicker_suppressed` in /metrics.
 
+## Changes in 0.4.3 (2 s confirmation; departures as text)
+
+- A change must hold for 2 s before it is confirmed (was 1 s): fewer false detections announced, about 1 s more per
+  comment (typical capture to voice about 2.6 s instead of 1.6 s).
+- Departures ("The book left.") are shown on the iPad and console but not spoken; their log rows carry
+  `text_only` and have no voice time, so compare change-to-text (`e2e_text_ms`) for them.
+- Test fix: `run_turn` in test_server.py now accepts a status message between an audio header and its WAV bytes, as
+  the iPad page does. This was the intermittent failure seen earlier (`test_device_can_reconnect_after_disconnect`).
+
 ## Changes in 0.4.2 (4 s between comments)
 
 At most one camera comment every 4 s instead of 8 s. Capture to voice, template comments, iPad camera:

@@ -94,7 +94,7 @@ class VisionConfig:
     absence_hold_s: float = 4.0
     repeat_window_s: float = 30.0
     ignore_classes: list = field(default_factory=list)
-    debounce_s: float = 1.0
+    debounce_s: float = 2.0
     min_event_interval_s: float = 4
     stale_after_s: float = 2.0
     show_window: bool = False

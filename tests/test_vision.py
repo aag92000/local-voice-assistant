@@ -255,6 +255,26 @@ def test_template_comment_is_spoken_without_the_model(tmp_path):
     assert row["llm_ttft_ms"] == "" and float(row["e2e_ms"]) >= float(row["confirm_ms"]) > 0
 
 
+def test_departures_are_shown_not_spoken(tmp_path):
+    from voice_assistant.watch import spoken_part
+
+    assert spoken_part("The person left.") == ""
+    assert spoken_part("Two cups left; one now.") == ""
+    assert spoken_part("A cup appeared. The book left.") == "A cup appeared."
+    assert spoken_part("Another person appeared; two now.") == "Another person appeared; two now."
+
+    cfg, assistant, llm = make_assistant(commentary="template")
+    shown = []
+    assistant.on_text = lambda text, timer: (shown.append(text), text and timer.mark("text_shown"))
+    w = VisionWatcher(vcfg(absence_hold_s=0), ScriptedSource([2] * 10 + [1] * 20), FakeDetector(), verbose=False).start()
+    logger = VisionLatencyLogger(tmp_path / "v.csv", "fake", 480)
+    assert run_watch(cfg, w, assistant, logger) == 1
+    assert assistant.tts.spoken == []                               # nothing said...
+    assert "A person left; one now." in shown                       # ...but it is on screen
+    row = list(csv.DictReader((tmp_path / "v.csv").open(encoding="utf-8")))[0]
+    assert "text_only" in row["events"] and row["e2e_ms"] == "" and row["e2e_text_ms"] != ""
+
+
 def test_template_comments_match_the_examples():
     from voice_assistant.watch import comment_text
 

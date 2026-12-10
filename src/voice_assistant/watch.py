@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import dataclasses
 import queue
+import re
 import time
 
 from datetime import datetime
@@ -173,6 +174,13 @@ def comment_text(event: SceneEvent) -> str:
     return " ".join(_cap(s) for s in sentences) or "Nothing changed."
 
 
+def spoken_part(comment: str) -> str:
+    """The sentences of a comment that are spoken: arrivals. Departures ("The book left.",
+    "Two cups left; one now.") are only shown as text, so the voice isn't busy with things going."""
+    sentences = re.split(r"(?<=\.)\s+", comment.strip())
+    return " ".join(s for s in sentences if s and not re.search(r"\bleft\b", s))
+
+
 def merge_events(older: SceneEvent, newer: SceneEvent) -> SceneEvent:
     """Two changes that queued up while the assistant was busy become one comment, from the
     scene before the first to the scene after the last."""
@@ -213,7 +221,8 @@ def handle_event(event: SceneEvent, scene: str, assistant, logger: VisionLatency
     elif template:
         # Built from the detector's counts: no model call, nothing to check, nothing to invent.
         timer.event("template")
-        assistant.announce(comment_text(event), timer)
+        text = comment_text(event)
+        assistant.announce(text, timer, speak=spoken_part(text))
         if verbose and assistant.on_text is None:
             print(f"Assistant: {timer.reply}")
     else:
