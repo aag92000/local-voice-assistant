@@ -265,7 +265,14 @@ def test_departures_are_shown_not_spoken(tmp_path):
 
     cfg, assistant, llm = make_assistant(commentary="template")
     shown = []
-    assistant.on_text = lambda text, timer: (shown.append(text), text and timer.mark("text_shown"))
+    import threading
+
+    def on_text(text, timer):                                       # like the iPad: confirms a moment later
+        shown.append(text)
+        if text:
+            threading.Timer(0.1, lambda: timer.mark("text_shown")).start()
+
+    assistant.on_text = on_text
     w = VisionWatcher(vcfg(absence_hold_s=0), ScriptedSource([2] * 10 + [1] * 20), FakeDetector(), verbose=False).start()
     logger = VisionLatencyLogger(tmp_path / "v.csv", "fake", 480)
     assert run_watch(cfg, w, assistant, logger) == 1

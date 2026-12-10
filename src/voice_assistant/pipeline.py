@@ -295,6 +295,12 @@ class Assistant:
         speak = text if speak is None else speak
         if not speak:
             timer.event("text_only")
+            # The iPad confirms the text is on screen a moment later; wait for that (up to 1.5 s) so
+            # the log can time text-only comments too. Spoken comments get it while the voice plays.
+            if self.on_text is not None:
+                deadline = time.perf_counter() + 1.5
+                while "text_shown" not in timer.marks and time.perf_counter() < deadline:
+                    time.sleep(0.02)
             return
         audio, sr = self._synthesize(speak, timer)
         timer.mark("tts_first_audio")

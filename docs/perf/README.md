@@ -46,6 +46,13 @@ hysteresis per tracked object, a 4 s absence hold, and no comment when a change 
 within 30 s. Expect far fewer comments per session. "Gone" comments arrive about 4 s later by design, so
 `total` for those events rises. Suppressed flickers are counted as `flicker_suppressed` in /metrics.
 
+## Results and changes in 0.4.4
+
+0.4.3 session, 10 Dec 10:22-10:25 (11 changes): the 7 spoken comments reached the voice in 2.33-2.65 s from capture
+(median 2.38 s; 0.4.2: 1.57 s), almost all of it the 2 s confirmation. The 4 departures were shown as text only, but
+their log rows had no text time: the log row was written before the iPad confirmed the text was on screen. 0.4.4
+waits up to 1.5 s for that confirmation on text-only comments, so they are timed too.
+
 ## Changes in 0.4.3 (2 s confirmation; departures as text)
 
 - A change must hold for 2 s before it is confirmed (was 1 s): fewer false detections announced, about 1 s more per
