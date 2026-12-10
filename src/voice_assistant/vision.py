@@ -243,7 +243,7 @@ class ChangeDetector:
     than every `min_interval_s` (stops chatter), and not when it simply reverses the previous
     change within `repeat_window_s` (A -> B -> A: an object blinking in and out)."""
 
-    def __init__(self, debounce_s: float = 1.0, min_interval_s: float = 8.0, repeat_window_s: float = 30.0):
+    def __init__(self, debounce_s: float = 1.0, min_interval_s: float = 4.0, repeat_window_s: float = 30.0):
         self.debounce_s = debounce_s
         self.min_interval_s = min_interval_s
         self.repeat_window_s = repeat_window_s

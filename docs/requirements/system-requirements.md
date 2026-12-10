@@ -2,11 +2,11 @@
 
 As of 9 December 2026 · Owner: Agish George · Exported from the requirements doc; parents are in [stakeholder-requirements.md](stakeholder-requirements.md).
 
-75 system requirements allocate the 39 stakeholder requirements and 6 design constraints to eight parts of the tool. Against version 0.4.1, 69 are met, 1 is partly met, 2 are not met and 3 are not measured.
+75 system requirements allocate the 39 stakeholder requirements and 6 design constraints to eight parts of the tool. Against version 0.4.2, 69 are met, 1 is partly met, 2 are not met and 3 are not measured.
 
 ## How to read
 
-Each system requirement states what the tool must do in measurable terms, using the values in config.yaml for version 0.4.1.
+Each system requirement states what the tool must do in measurable terms, using the values in config.yaml for version 0.4.2.
 
 - **ID:** SyR-01 to SyR-75, grouped by the part of the tool that implements them. The parts are shown in [docs/architecture.md](../architecture.md).
 - **Parent:** the stakeholder requirements (StR) or design constraints (C) the requirement serves. "Added" marks the 6 requirements introduced by design with no stakeholder parent; the reason for each is given below.
@@ -80,7 +80,7 @@ SyR-09 is not measured because utterance length is not yet logged (see SyR-58).
 | SyR-37 | The system shall count a newly seen object only at confidence 0.5 or above, and shall keep counting an object it is already tracking down to confidence 0.3. | StR-20 | Test | Met |
 | SyR-38 | The system shall count an object as gone only after it has been missing for 4 s. | StR-20 | Test | Met |
 | SyR-39 | The system shall report a change in the scene only after the change has held for 1 s. | StR-20 | Test | Met |
-| SyR-40 | The system shall speak at most one scene comment every 8 s, merging changes that arrive in the meantime into one comment. | StR-19, StR-20, StR-22 | Test | Met |
+| SyR-40 | The system shall speak at most one scene comment every 4 s, merging changes that arrive in the meantime into one comment. | StR-19, StR-20, StR-22 | Test | Met |
 | SyR-41 | If a change reverses the previous spoken change within 30 s, then the system shall not speak it. | StR-20 | Test; Log | Partly met |
 | SyR-42 | The system shall summarise the scene as object counts with a left, centre or right position, and shall add that summary to any question about the camera view, in the question itself after the conversation history, so that the system prompt and history stay unchanged between views. | StR-17 | Test | Met |
 | SyR-43 | The system shall run one detection on a blank image at start-up, before processing real frames. | Added | Test | Met |

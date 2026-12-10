@@ -78,7 +78,7 @@ vision:                       # Phase 5: webcam -> object detection -> reasoning
   repeat_window_s: 30         # a change that just reverses the previous one within this time is not spoken
   ignore_classes: []          # e.g. [chair, dining table] to stop furniture being reported
   debounce_s: 1.0             # a change must hold this long before it counts (stops flicker)
-  min_event_interval_s: 8     # at most one spoken comment per this many seconds (stops chatter)
+  min_event_interval_s: 4     # at most one spoken comment per this many seconds (stops chatter); was 8 until 0.4.2
   stale_after_s: 2.0          # older than this, the view counts as unavailable
   show_window: true           # window on the PC with the camera picture, boxes and class names
                               # (green = counted, grey = below the confidence needed). Press q to hide it.
