@@ -41,6 +41,7 @@ The diagram above is the voice path only. The full set, including the iPad link,
 
 | Document | What it holds |
 | --- | --- |
+| [docs/DECISION_HISTORY.md](docs/DECISION_HISTORY.md) | How the project developed: each revision, the decision behind it and the measured result |
 | [docs/architecture.md](docs/architecture.md) | System context, function-to-tool mapping, voice, iPad link, vision, grounding and timing diagrams |
 | [docs/requirements/stakeholder-requirements.md](docs/requirements/stakeholder-requirements.md) | 39 stakeholder requirements and 6 design constraints, with status against 0.3.1 |
 | [docs/requirements/system-requirements.md](docs/requirements/system-requirements.md) | 75 system requirements traced to their stakeholder parents |
