@@ -189,6 +189,7 @@ class GroundingCheck:
 # Words that on their own make a question about the camera.
 VISUAL_QUESTION = re.compile(
     r"\b(see|seeing|seen|look|looking|camera|view|visible|show me|watch|watching|spot|notice|"
+    r"scene|surroundings|what is around|what's around|describe the room|this room|"
     r"in front|in the room|in here|around (?:me|here|you)|anyone|anybody|nobody|who is here|who's here|"
     r"what is here|what's here|what is there|what's there)\b",
     re.IGNORECASE)

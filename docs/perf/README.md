@@ -46,6 +46,12 @@ hysteresis per tracked object, a 4 s absence hold, and no comment when a change 
 within 30 s. Expect far fewer comments per session. "Gone" comments arrive about 4 s later by design, so
 `total` for those events rises. Suppressed flickers are counted as `flicker_suppressed` in /metrics.
 
+## Changes in 0.4.5
+
+On 10 Dec "describe the scene for me" was answered as a general question ("I'm not currently able to see"), with no
+camera view sent to the language model (64 prompt tokens instead of about 200). The camera-question check did not
+know the word "scene". 0.4.5 adds "scene", "surroundings", "what is around", "describe the room" and "this room".
+
 ## Results and changes in 0.4.4
 
 0.4.3 session, 10 Dec 10:22-10:25 (11 changes): the 7 spoken comments reached the voice in 2.33-2.65 s from capture

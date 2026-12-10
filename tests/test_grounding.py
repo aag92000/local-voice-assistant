@@ -137,3 +137,11 @@ def test_temperature_zero_and_prompt_rules():
     assert c.temperature == 0
     for rule in ("Name only the objects and counts given", "no actions, poses, positions, rooms"):
         assert rule in c.system_prompt
+
+
+def test_scene_questions_count_as_camera_questions():
+    from voice_assistant.grounding import is_visual_question
+    for q in ["describe the scene for me", "What's in the scene?", "tell me what is around",
+              "describe my surroundings", "what is in this room"]:
+        assert is_visual_question(q), q
+    assert not is_visual_question("What is the capital of France?")
