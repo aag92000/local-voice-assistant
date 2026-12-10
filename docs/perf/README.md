@@ -46,6 +46,22 @@ hysteresis per tracked object, a 4 s absence hold, and no comment when a change 
 within 30 s. Expect far fewer comments per session. "Gone" comments arrive about 4 s later by design, so
 `total` for those events rises. Suppressed flickers are counted as `flicker_suppressed` in /metrics.
 
+## Changes in 0.4.2 (4 s between comments)
+
+At most one camera comment every 4 s instead of 8 s. Capture to voice, template comments, iPad camera:
+
+| | 8 s gap, measured 9 Dec (33) | 4 s gap, simulated on the same 33 | 4 s gap, measured 10 Dec (24) |
+|---|---|---|---|
+| Median | 1.79 s | 1.62 s | 1.57 s |
+| Average | 2.75 s | 1.89 s | 1.88 s |
+| Slowest 10% | 5.65 s | 2.91 s | 3.38 s |
+| Worst | 6.42 s | 3.73 s | 3.97 s |
+| Held over 1.1 s to confirm | 11 | 2 | 4 |
+
+The 10 Dec run had changes a median 6 s apart (busier than 9 Dec), and the measurement matched the simulation.
+Remaining slow comments: the first of the session (2.8 s to start speaking, a cold start), one 2 s wait for an
+unrecognised person's name, and one 3.0 s confirmation.
+
 ## Changes in 0.4.1 (names in announcements)
 
 The 15:15 session announced "A person appeared." 1.5 s after the person came into view, before their face was
